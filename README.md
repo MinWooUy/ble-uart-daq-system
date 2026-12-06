@@ -25,7 +25,10 @@ ble-uart-daq-system/
 ├── docs/                        # Tài liệu thiết kế giao thức & sơ đồ nối dây
 │   ├── hardware_wiring.md       # Quy ước chân kết nối ESP32 <-> STM32 <-> CH340
 │   ├── protocol_spec.md         # Đặc tả khung truyền (Frame, MSG_TYPE, CRC, ACK/NACK)
-│   └── stm32_clone_flashing_guide.md  # Hướng dẫn chẩn đoán & nạp chip STM32 clone bằng OpenOCD
+│   ├── stm32_clone_flashing_guide.md  # Hướng dẫn chẩn đoán & nạp chip STM32 clone bằng OpenOCD
+│   └── cross_platform_scripting_guide.md # Phương pháp viết script build/test đa nền tảng bằng Python
+├── scripts/                     # Script tự động hóa (build & chạy test đa nền tảng)
+│   └── run_tb.py                # Chạy unit test C trên Linux / CMD / PowerShell / Git Bash
 ├── common/                      # Thư viện C thuần (C99) dùng chung cho cả 2 MCU
 │   ├── ring_buffer/             # Vùng đệm vòng (Ring Buffer)
 │   └── protocol/                # Đóng gói (Encode), giải mã State Machine (Decode), CRC-8
