@@ -1,0 +1,42 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.swp
+*~
+
+# STM32CubeIDE / Eclipse
+.metadata/
+.settings/
+Debug/
+Release/
+*.launch
+*.o
+*.d
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.log
+
+# Arduino IDE / ESP32 build artifacts
+build/
+*.ino.cpp
+*.ino.elf
+*.ino.bin
+
+# C/C++ Unit Tests (PC)
+tests/build/
+*.exe
+*.out
+
+# Python (pc_console)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.csv
