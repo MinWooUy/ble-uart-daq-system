@@ -33,7 +33,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define ENABLE_LOOPBACK_TEST 1
+#define ENABLE_LOOPBACK_TEST 0
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/

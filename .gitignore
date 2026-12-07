@@ -28,6 +28,7 @@ build/
 *.ino.cpp
 *.ino.elf
 *.ino.bin
+firmware/esp32_mcu1/esp32_ble_gateway/src/
 
 # C/C++ Unit Tests (PC)
 tests/build/

@@ -61,7 +61,7 @@ Chạy từ thư mục `firmware/stm32_mcu2/mcu2_ble_fw`:
   -c "init" -c "halt" -c "flash write_image erase Debug/mcu2_ble_fw.elf" -c "verify_image Debug/mcu2_ble_fw.elf" -c "reset run" -c "exit"
 ```
 
-* **Dấu hiệu nạp thành công:** Log hiện rõ **`** Programming Finished **`**, **`** Verified OK **`** và **`** Resetting Target **`**.
+* **Dấu hiệu nạp thành công:** Log hiện rõ **`wrote ... bytes`** và **`verified ... bytes`** *(dùng `init → halt` trực tiếp giúp tránh lỗi `timed out while waiting for target halted` của lệnh `program` trên chip clone)*.
 
 ### Bước 3 — (Tùy chọn) Khi cần Debug từng bước (Step Over / Breakpoint)
 1. Mở 1 cửa sổ PowerShell chạy OpenOCD ở chế độ server (bỏ phần `-c "program ..."`):
