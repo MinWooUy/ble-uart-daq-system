@@ -23,6 +23,16 @@ TESTS = {
 			"common/ring_buffer"
 		],
 	},
+
+	"protocol":{
+	"sources": [
+		"common/protocol/crc8.c",
+		"tests/common/tb_protocol.c"
+		],
+		"includes":[
+			"common/protocol"
+		],
+	},
 	# Sau này viết xong protocol chỉ cần thêm 1 mục protocol vào đây
 }
 
