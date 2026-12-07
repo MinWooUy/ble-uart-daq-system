@@ -29,4 +29,11 @@
 		<nature>org.eclipse.cdt.managedbuilder.core.managedBuildNature</nature>
 		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
 	</natures>
+	<linkedResources>
+		<link>
+			<name>common</name>
+			<type>2</type>
+			<location>D:/KHTN/KHTN_nam4/thu_nhan_may_tinh_va_du_lieu/project/ble-uart-daq-system/common</location>
+		</link>
+	</linkedResources>
 </projectDescription>

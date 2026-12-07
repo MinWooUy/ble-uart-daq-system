@@ -18,10 +18,12 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdio.h>
+#include <string.h>
+#include "uart2_driver.h"
+#include "protocol.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -31,7 +33,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define ENABLE_LOOPBACK_TEST 1
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -43,7 +45,10 @@
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-
+static proto_parser_t proto_parser;
+static proto_frame_t rx_frame;
+static uint8_t tx_seq = 0;
+static uint32_t last_tick = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -57,7 +62,40 @@ static void MX_USART2_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+void pc_console_print(const char *msg){
+	HAL_UART_Transmit(&huart1, (uint8_t *)msg, (uint16_t)strlen(msg), 100);
+}
 
+void send_ack(uint8_t ack_seq){
+	proto_frame_t f1 = {0};
+	f1.seq = ack_seq;
+	f1.type = PROTO_MSG_ACK;
+	f1.len = 1;
+	f1.payload[0]= ack_seq;
+
+	uint8_t raw[PROTO_MAX_FRAME_SIZE];
+	uint16_t raw_len = proto_encode(&f1, raw, sizeof(raw));
+
+	if(raw_len > 0){
+		uart2_send_bytes(raw, raw_len);
+	}
+}
+
+void send_nack(uint8_t nack_seq, uint8_t err_code){
+	proto_frame_t f1 = {0};
+	f1.seq = nack_seq;
+	f1.type = PROTO_MSG_NACK;
+	f1.len = 2;
+	f1.payload[0]= nack_seq;
+	f1.payload[1]= err_code;
+
+	uint8_t raw[PROTO_MAX_FRAME_SIZE];
+	uint16_t raw_len = proto_encode(&f1, raw, sizeof(raw));
+
+	if(raw_len > 0){
+		uart2_send_bytes(raw, raw_len);
+	}
+}
 /* USER CODE END 0 */
 
 /**
@@ -92,7 +130,9 @@ int main(void)
   MX_USART1_UART_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  uart2_driver_init();
+  proto_parser_init(&proto_parser);
+  pc_console_print("\r\n=== STM32 MCU2 READY ===\r\n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -102,9 +142,53 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13); // Đảo led
-	  HAL_UART_Transmit(&huart1, (uint8_t *)"STM32 Ready\r\n", 13, 100); // Gửi thử chuỗi qua USART1
-	  HAL_Delay(1000); // Chờ 1s
+	  uint8_t rx_byte = 0;
+	  while(uart2_read_byte(&rx_byte)){
+		  proto_parse_result_t res;
+		  res = proto_parser_feed(&proto_parser, rx_byte, &rx_frame);
+
+		  if(res == PROTO_PARSE_OK){
+			  char log_buf[128];
+			  if(rx_frame.type == PROTO_MSG_STUDENT_DATA){
+				  char data_str[PROTO_MAX_PAYLOAD + 1];
+				  memcpy(data_str, rx_frame.payload, rx_frame.len);
+				  data_str[rx_frame.len] = '\0';
+
+				  snprintf(log_buf, sizeof(log_buf), "[STUDENT] SEQ=%u | DATA=%s\r\n", rx_frame.seq, data_str);
+				  pc_console_print(log_buf);
+				  send_ack(rx_frame.seq);
+			  }else if(rx_frame.type == PROTO_MSG_ACK && rx_frame.len >= 1u){
+				  snprintf(log_buf, sizeof(log_buf), "[ACK RX] ACK_SEQ=%u\r\n", rx_frame.payload[0]);
+				  pc_console_print(log_buf);
+			  }
+		  }else if(res != PROTO_PARSE_INCOMPLETE){
+			  char err_buf[64];
+			  snprintf(err_buf, sizeof(err_buf), "[PARSE ERR] code=%d\r\n", (int)res);
+			  pc_console_print(err_buf);
+			  send_nack(proto_parser.frame.seq, (uint8_t)res);
+		  }
+	  }
+
+	  // Nhịp Non-blocking mỗi 2 giây: nháy LED + tự gửi frame test khi bật Loopback
+	  if(HAL_GetTick() - last_tick >= 2000U){
+		  last_tick = HAL_GetTick();
+		  HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+
+#if ENABLE_LOOPBACK_TEST
+		  const char *sample = "23207064: BuiGiaHuy";
+		  proto_frame_t tx = {0};
+		  tx.seq = ++tx_seq;
+		  tx.type = PROTO_MSG_STUDENT_DATA;
+		  tx.len = (uint8_t)strlen(sample);
+		  memcpy(tx.payload, sample, tx.len);
+
+		  uint8_t raw[PROTO_MAX_FRAME_SIZE];
+		  uint16_t raw_len = proto_encode(&tx, raw, sizeof(raw));
+		  if(raw_len > 0U){
+			  uart2_send_bytes(raw, raw_len);
+		  }
+#endif
+	  }
   }
   /* USER CODE END 3 */
 }
