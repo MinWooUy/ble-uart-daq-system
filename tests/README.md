@@ -1,13 +1,16 @@
 # Unit Test C thuần trên PC (`tests/`)
 
-Vì `common/ring_buffer/` và `common/protocol/` được viết bằng **C thuần**, bạn có thể biên dịch và kiểm thử ngay trên máy tính (bằng `gcc` / MinGW) **trước khi nạp xuống STM32/ESP32**.
+Chứa các testbench C99 thuần kiểm thử thư viện `common/` ngay trên PC trước khi nạp xuống STM32 và ESP32.
 
-## Các kịch bản nên viết test
-1. **Ring Buffer:**
-   - Push/Pop bình thường, kiểm tra trạng thái rỗng / đầy.
-   - Đẩy quá sức chứa (wrap-around quay vòng chỉ số `head`/`tail` và xử lý overflow).
-2. **Protocol & CRC-8:**
-   - Encode một frame `MSG_STUDENT_DATA`, sau đó đưa từng byte vào Parser → kiểm tra giải mã đúng `SEQ`, `TYPE`, `ID`, `Name`.
-   - Chèn byte rác trước `SOF1/SOF2` → Parser vẫn tự đồng bộ và bắt đúng frame.
-   - Cố tình làm sai 1 bit dữ liệu → Parser phải phát hiện lỗi CRC và từ chối gói tin.
-   - Truyền 2 frame dính liền nhau không có khoảng nghỉ → Parser tách được cả 2 frame.
+## Danh sách testbench hiện có
+- `tests/common/tb_ring_buffer.c`: Kiểm thử `rb_init`, `rb_is_empty`, `rb_is_full`, `rb_push`, `rb_pop`, `rb_available`, tham số `NULL`, FIFO, tràn buffer (overflow) và quay vòng (`head < tail`).
+- `tests/common/tb_protocol.c`: Kiểm thử `crc8_compute` (3 vector chuẩn) và 5 kịch bản `protocol` (Encode→Decode, byte rác & bẫy `0xAA 0xAA 0x55`, payload `len == 0`, lỗi 1 bit CRC, 2 frame nối đuôi nhau).
+
+## Cách chạy (Windows CMD / PowerShell / Git Bash / Linux)
+```bash
+python scripts/run_tb.py                # Chạy tất cả
+python scripts/run_tb.py ring_buffer    # Chạy riêng ring_buffer
+python scripts/run_tb.py protocol       # Chạy riêng protocol
+python scripts/run_tb.py --clean        # Dọn thư mục build/
+```
+*(Xem chi tiết phương pháp viết script tại `docs/cross_platform_scripting_guide.md`).*
