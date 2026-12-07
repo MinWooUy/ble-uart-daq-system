@@ -27,6 +27,7 @@ TESTS = {
 	"protocol":{
 	"sources": [
 		"common/protocol/crc8.c",
+		"common/protocol/protocol.c",
 		"tests/common/tb_protocol.c"
 		],
 		"includes":[
