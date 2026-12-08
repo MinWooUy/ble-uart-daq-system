@@ -66,7 +66,7 @@ Khuyên dùng public broker hỗ trợ song song TCP (cho ESP32) và WebSocket (
 * `ntc_cal`: Nhiệt độ NTC sau hiệu chuẩn tuyến tính $y = a \cdot x + b$ và lọc EMA (°C, chia `100.0` từ `ntc_cal_x100`).
 * `ldr_pct`: Mức ánh sáng sau hiệu chuẩn & lọc (`0.0..100.0%`, chia `10.0` từ `ldr_pct_x10`).
 * `dht_temp`, `dht_humi`: Nhiệt độ (°C) và độ ẩm (%) từ DHT11 (chia `10.0`).
-* `alarm`: Bitmask cảnh báo (`0` = bình thường, bit 0 = vượt ngưỡng nhiệt NTC, bit 1 = lỗi đọc DHT11).
+* `alarm`: Bitmask cảnh báo (`0` = bình thường, bit 0 = vượt ngưỡng nhiệt NTC, bit 1 = lỗi đọc DHT11, bit 2 = NTC hở mạch / chập).
 * `period_ms`: Chu kỳ lấy mẫu hiện tại trên STM32 (ms).
 
 ---

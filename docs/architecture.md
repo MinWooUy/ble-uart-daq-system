@@ -286,6 +286,8 @@ flowchart LR
 | CRC-8 | `common/protocol/crc8.{h,c}` | `crc8_compute` (poly `0x07`) | ESP32, STM32, PC test |
 | Protocol | `common/protocol/protocol.{h,c}` | `proto_encode`, `proto_parser_init`, `proto_parser_feed`, `proto_pack_*` / `proto_unpack_*` (SENSOR_DATA, SENSOR_CONFIG) | ESP32, STM32, PC test |
 | Lưu cấu hình Flash | `common/storage/flash_storage.{h,c}` | `flash_storage_init`, `flash_storage_load`, `flash_storage_save`; nền tảng cấp hàm qua `flash_storage_if_t` | STM32, PC test |
+| Tính toán cảm biến | `common/sensor/sensor_calc.{h,c}` | `sensor_ntc_adc_to_c_x100`, `sensor_ldr_adc_to_pct_x10`, `sensor_calibrate`, `sensor_ema`, `sensor_dht11_decode`, `sensor_alarm_flags` | STM32, PC test |
+| Driver cảm biến | `firmware/stm32_mcu2/mcu2_ble_fw/Core/Src/sensor_driver.c` | `sensor_driver_init`, `sensor_task` (ADC1 `PA0`/`PA1`, DHT11 `PB0` + TIM2) | STM32 |
 | BLE gateway | `firmware/esp32_mcu1/esp32_ble_gateway/esp32_ble_gateway.ino` | `setup`, `loop`, `MyAdvertisedDeviceCallbacks::onResult`, `send_student_frame`, `process_stm32_rx` | ESP32 |
 | UART2 driver | `firmware/stm32_mcu2/mcu2_ble_fw/Core/Src/uart2_driver.c` | `uart2_driver_init`, `uart2_irq_handler`, `uart2_read_byte`, `uart2_send_bytes` | STM32 |
 | ISR vector | `firmware/stm32_mcu2/mcu2_ble_fw/Core/Src/stm32f1xx_it.c` | `USART2_IRQHandler` gọi `uart2_irq_handler` | STM32 |

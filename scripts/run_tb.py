@@ -46,6 +46,16 @@ TESTS = {
 			"common/storage"
 		],
 	},
+	"sensor_calc":{
+	"sources": [
+		"common/sensor/sensor_calc.c",
+		"tests/common/tb_sensor_calc.c"
+		],
+		"includes":[
+			"common/sensor"
+		],
+		"libs": ["-lm"],
+	},
 	# Sau này viết xong protocol chỉ cần thêm 1 mục protocol vào đây
 }
 
@@ -69,6 +79,7 @@ def run_one_test(compiler: str, name: str, cfg: dict) -> bool:
 	for src in cfg["sources"]:
 		cmd.append(str(ROOT_DIR / src))
 	cmd.extend(["-o", str(out_bin)])
+	cmd.extend(cfg.get("libs", [])) # Thư viện link thêm (VD: -lm cho logf)
 
 	print(f"\n=== [{name}] Compiling... ===")
 	if subprocess.run(cmd).returncode != 0:

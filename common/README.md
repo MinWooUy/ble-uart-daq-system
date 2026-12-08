@@ -5,6 +5,7 @@ Chứa các module **C99 thuần** (không phụ thuộc HAL của STM32 hay th�
 * `ring_buffer/`: `ring_buffer.h`, `ring_buffer.c` — Vùng đệm vòng lock-free SPSC (an toàn cho ISR).
 * `protocol/`: `crc8.h`, `crc8.c`, `protocol.h`, `protocol.c` — CRC-8 (`0x07`), đóng gói frame và State Machine 8 trạng thái.
 * `storage/`: `flash_storage.h`, `flash_storage.c` — Lưu/đọc `proto_sensor_config_t` trên Flash. Không gọi HAL: nhận hàm xóa/ghi/đọc qua `flash_storage_if_t` (STM32 cài trong `main.c`, unit test dùng RAM giả lập).
+* `sensor/`: `sensor_calc.h`, `sensor_calc.c` — Đổi ADC sang °C (NTC, phương trình Beta) / % (LDR), hiệu chuẩn `y = a·x + b`, lọc EMA, giải mã 5 byte DHT11, tính `alarm_flags`.
 
 ## Quy chuẩn & Cách nhúng vào 2 IDE
 
@@ -25,5 +26,6 @@ Chứa các module **C99 thuần** (không phụ thuộc HAL của STM32 hay th�
      * `../../../common/ring_buffer`
      * `../../../common/protocol`
      * `../../../common/storage`
+     * `../../../common/sensor`
 3. **Arduino IDE (ESP32):**
    * Tạo Directory Junction `src\common` bên trong thư mục sketch (`firmware/esp32_mcu1/esp32_ble_gateway/src/common`) trỏ về thư mục `common/` này để Arduino IDE tự biên dịch toàn bộ `.c` mà không phải copy trùng file.

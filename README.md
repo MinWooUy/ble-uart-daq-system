@@ -44,8 +44,10 @@ ble-uart-daq-system/
 │   ├── protocol/
 │   │   ├── crc8.h / crc8.c
 │   │   └── protocol.h / protocol.c
-│   └── storage/
-│       └── flash_storage.h / flash_storage.c # Lưu/đọc cấu hình cảm biến trên Flash (an toàn khi mất điện)
+│   ├── storage/
+│   │   └── flash_storage.h / flash_storage.c # Lưu/đọc cấu hình cảm biến trên Flash (an toàn khi mất điện)
+│   └── sensor/
+│       └── sensor_calc.h / sensor_calc.c # NTC °C, LDR %, hiệu chuẩn, EMA, giải mã DHT11, cảnh báo
 ├── firmware/
 │   ├── esp32_mcu1/                       # MCU1: ESP32-S (Arduino IDE)
 │   │   └── esp32_ble_gateway/
@@ -60,7 +62,8 @@ ble-uart-daq-system/
 │   └── common/
 │       ├── tb_ring_buffer.c
 │       ├── tb_protocol.c
-│       └── tb_flash_storage.c            # Giả lập Flash F1 + cắt điện giữa chừng
+│       ├── tb_flash_storage.c            # Giả lập Flash F1 + cắt điện giữa chừng
+│       └── tb_sensor_calc.c              # Công thức NTC/LDR, hiệu chuẩn, EMA, DHT11, cảnh báo
 ├── scripts/                              # Script tự động hóa đa nền tảng
 │   └── run_tb.py                         # Build & chạy unit test trên Linux / CMD / PowerShell / Git Bash
 ├── web_dashboard/                        # Web Dashboard HTML/CSS/JS qua MQTT WebSocket (Giai đoạn 2)
@@ -78,6 +81,7 @@ python scripts/run_tb.py                # Build & chạy toàn bộ unit test (r
 python scripts/run_tb.py ring_buffer    # Chạy riêng ring_buffer
 python scripts/run_tb.py protocol       # Chạy riêng protocol (CRC-8 + Encode + Parser)
 python scripts/run_tb.py flash_storage  # Chạy riêng flash_storage (lưu cấu hình + cắt điện)
+python scripts/run_tb.py sensor_calc    # Chạy riêng sensor_calc (công thức cảm biến)
 python scripts/run_tb.py --clean        # Xóa thư mục build/
 ```
 

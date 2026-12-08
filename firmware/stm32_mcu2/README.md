@@ -32,8 +32,15 @@ Project STM32CubeIDE nằm tại: **`firmware/stm32_mcu2/mcu2_ble_fw/`**.
 * **Bản ghi 20 byte** (`flash_config_record_t`): `magic 0xA55A1234` + 14 byte cấu hình (pack Little-Endian) + `crc8` + `pad`. Ghi phần thân trước, `magic` sau cùng → mất điện giữa chừng thì bản ghi bị bỏ qua, dùng cấu hình mặc định.
 * **Boot:** `cfg_load_at_boot()` in `[CFG] FLASH ...` (Flash hợp lệ) hoặc `[CFG] DEFAULT ...`.
 * **Nhận `PROTO_MSG_SENSOR_CONFIG`:** kiểm tra miền giá trị → áp dụng → ghi Flash nếu `save_flash == 1` (bỏ qua nếu nội dung đã giống) → `ACK`. Sai miền: `NACK 0x04`; ghi Flash lỗi: `NACK 0x05`.
-* Chu kỳ nháy LED `PC13` đang theo `period_ms` (mặc định `2000`) → nhìn LED là biết cấu hình đã giữ sau khi rút điện.
 
-## 5. Build & Nạp chip clone
+## 5. Đọc cảm biến (Giai đoạn 2)
+* **`.ioc` (CubeMX 6.19):** `ADC1` `IN0` (`PA0`, NTC) + `IN1` (`PA1`, LDR), sampling `239.5 cycles`, clock ADC `/6` = 12 MHz; `TIM2` prescaler `71` (1 µs/tick); `PB0` = `DHT11` (Output Open Drain).
+* **`Core/Src/sensor_driver.c`:** `sensor_task(&g_cfg, &data)` gọi mỗi vòng `while(1)`:
+  * Mỗi `period_ms`: đọc ADC (trung bình 16 mẫu) → °C (phương trình Beta, `B = 3950`) / % → hiệu chuẩn `gain/offset` → lọc EMA `ema_alpha` → gửi `PROTO_MSG_SENSOR_DATA` sang ESP32 + in `[SENSOR] ...` lên PC Console.
+  * DHT11 mỗi `max(period_ms, 2000)`: kéo `PB0` thấp 20 ms (non-blocking) rồi đọc 40 bit (~5 ms, không tắt ngắt).
+* **Phần tính toán** nằm ở `common/sensor/sensor_calc.{h,c}` (unit test `python scripts/run_tb.py sensor_calc`).
+* **LED `PC13`:** nháy 1000 ms; nháy nhanh 100 ms khi NTC vượt `temp_thresh_x100` (`alarm_flags` bit0).
+
+## 6. Build & Nạp chip clone
 * Bấm **`Ctrl + B`** trong STM32CubeIDE để tạo `Debug/mcu2_ble_fw.elf`.
 * Nạp xuống board STM32F103 clone bằng OpenOCD CLI theo hướng dẫn tại `docs/stm32_clone_flashing_guide.md`.

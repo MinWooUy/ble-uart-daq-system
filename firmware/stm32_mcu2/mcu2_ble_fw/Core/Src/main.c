@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
@@ -25,6 +26,8 @@
 #include "uart2_driver.h"
 #include "protocol.h"
 #include "flash_storage.h"
+#include "sensor_driver.h"
+#include "sensor_calc.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -44,6 +47,10 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+ADC_HandleTypeDef hadc1;
+
+TIM_HandleTypeDef htim2;
+
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
@@ -59,6 +66,7 @@ static const proto_sensor_config_t CFG_DEFAULT = {
 	.temp_thresh_x100 = 4000, .save_flash = 0
 };
 static proto_sensor_config_t g_cfg;
+static uint8_t g_alarm = 0; // alarm_flags của mẫu cảm biến gần nhất
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -66,6 +74,8 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART1_UART_Init(void);
 static void MX_USART2_UART_Init(void);
+static void MX_ADC1_Init(void);
+static void MX_TIM2_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -196,6 +206,42 @@ static void handle_sensor_config(const proto_frame_t *f){
 	print_cfg(c.save_flash ? "[CFG] SET+SAVED" : "[CFG] SET", &g_cfg);
 	send_ack(f->seq);
 }
+
+// In số fixed-point: fmt_fixed(buf, n, -1234, 100) -> "-12.34"; scale 10 -> 1 chữ số thập phân
+static void fmt_fixed(char *buf, size_t n, int32_t v, int32_t scale){
+	const char *sign = (v < 0) ? "-" : "";
+	if(v < 0) v = -v;
+	if(scale == 100){
+		snprintf(buf, n, "%s%ld.%02ld", sign, (long)(v / scale), (long)(v % scale));
+	}else{
+		snprintf(buf, n, "%s%ld.%01ld", sign, (long)(v / scale), (long)(v % scale));
+	}
+}
+
+static void print_sensor(const proto_sensor_data_t *d){
+	char t[12], l[12], dt[12], dh[12], buf[160];
+	fmt_fixed(t, sizeof(t), d->ntc_cal_x100, 100);
+	fmt_fixed(l, sizeof(l), d->ldr_pct_x10, 10);
+	fmt_fixed(dt, sizeof(dt), d->dht_temp_x10, 10);
+	fmt_fixed(dh, sizeof(dh), d->dht_humi_x10, 10);
+	snprintf(buf, sizeof(buf), "[SENSOR] NTC raw=%u T=%sC | LDR raw=%u L=%s%% | DHT T=%sC H=%s%% | alarm=0x%02X\r\n",
+	         d->ntc_raw, t, d->ldr_raw, l, dt, dh, d->alarm_flags);
+	pc_console_print(buf);
+}
+
+// Gửi PROTO_MSG_SENSOR_DATA (13 byte LE) sang ESP32, không chờ ACK
+static void send_sensor_data(const proto_sensor_data_t *d){
+	proto_frame_t f = {0};
+	f.seq = ++tx_seq;
+	f.type = PROTO_MSG_SENSOR_DATA;
+	f.len = proto_pack_sensor_data(d, f.payload);
+
+	uint8_t raw[PROTO_MAX_FRAME_SIZE];
+	uint16_t raw_len = proto_encode(&f, raw, sizeof(raw));
+	if(raw_len > 0U){
+		uart2_send_bytes(raw, raw_len);
+	}
+}
 /* USER CODE END 0 */
 
 /**
@@ -229,11 +275,14 @@ int main(void)
   MX_GPIO_Init();
   MX_USART1_UART_Init();
   MX_USART2_UART_Init();
+  MX_ADC1_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   uart2_driver_init();
   proto_parser_init(&proto_parser);
   pc_console_print("\r\n=== STM32 MCU2 READY ===\r\n");
   cfg_load_at_boot();
+  sensor_driver_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -272,8 +321,17 @@ int main(void)
 		  }
 	  }
 
-	  // Nhịp Non-blocking theo g_cfg.period_ms (mặc định 2000 ms): nháy LED + tự gửi frame test khi bật Loopback
-	  if(HAL_GetTick() - last_tick >= g_cfg.period_ms){
+	  // Lấy mẫu cảm biến theo g_cfg.period_ms: gửi SENSOR_DATA sang ESP32 + in log PC Console
+	  proto_sensor_data_t sd;
+	  if(sensor_task(&g_cfg, &sd)){
+		  g_alarm = sd.alarm_flags;
+		  send_sensor_data(&sd);
+		  print_sensor(&sd);
+	  }
+
+	  // Nhịp Non-blocking: LED nháy 1000 ms, nháy nhanh 100 ms khi NTC vượt ngưỡng + tự gửi frame test khi bật Loopback
+	  uint32_t led_ms = (g_alarm & SENSOR_ALARM_NTC_HIGH) ? 100U : 1000U;
+	  if(HAL_GetTick() - last_tick >= led_ms){
 		  last_tick = HAL_GetTick();
 		  HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
 
@@ -304,6 +362,7 @@ void SystemClock_Config(void)
 {
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+  RCC_PeriphCLKInitTypeDef PeriphClkInit = {0};
 
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
@@ -333,6 +392,104 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_ADC;
+  PeriphClkInit.AdcClockSelection = RCC_ADCPCLK2_DIV6;
+  if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/**
+  * @brief ADC1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_ADC1_Init(void)
+{
+
+  /* USER CODE BEGIN ADC1_Init 0 */
+
+  /* USER CODE END ADC1_Init 0 */
+
+  ADC_ChannelConfTypeDef sConfig = {0};
+
+  /* USER CODE BEGIN ADC1_Init 1 */
+
+  /* USER CODE END ADC1_Init 1 */
+
+  /** Common config
+  */
+  hadc1.Instance = ADC1;
+  hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
+  hadc1.Init.ContinuousConvMode = DISABLE;
+  hadc1.Init.DiscontinuousConvMode = DISABLE;
+  hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
+  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc1.Init.NbrOfConversion = 1;
+  if (HAL_ADC_Init(&hadc1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Regular Channel
+  */
+  sConfig.Channel = ADC_CHANNEL_0;
+  sConfig.Rank = ADC_REGULAR_RANK_1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_239CYCLES_5;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN ADC1_Init 2 */
+
+  /* USER CODE END ADC1_Init 2 */
+
+}
+
+/**
+  * @brief TIM2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM2_Init(void)
+{
+
+  /* USER CODE BEGIN TIM2_Init 0 */
+
+  /* USER CODE END TIM2_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM2_Init 1 */
+
+  /* USER CODE END TIM2_Init 1 */
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 71;
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 65535;
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM2_Init 2 */
+
+  /* USER CODE END TIM2_Init 2 */
+
 }
 
 /**
@@ -433,16 +590,20 @@ static void MX_USART2_UART_Init(void)
 static void MX_GPIO_Init(void)
 {
   GPIO_InitTypeDef GPIO_InitStruct = {0};
-/* USER CODE BEGIN MX_GPIO_Init_1 */
-/* USER CODE END MX_GPIO_Init_1 */
+  /* USER CODE BEGIN MX_GPIO_Init_1 */
+  /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOD_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(DHT11_GPIO_Port, DHT11_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin : PC13 */
   GPIO_InitStruct.Pin = GPIO_PIN_13;
@@ -451,8 +612,15 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-/* USER CODE BEGIN MX_GPIO_Init_2 */
-/* USER CODE END MX_GPIO_Init_2 */
+  /*Configure GPIO pin : DHT11_Pin */
+  GPIO_InitStruct.Pin = DHT11_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(DHT11_GPIO_Port, &GPIO_InitStruct);
+
+  /* USER CODE BEGIN MX_GPIO_Init_2 */
+  /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
@@ -473,8 +641,7 @@ void Error_Handler(void)
   }
   /* USER CODE END Error_Handler_Debug */
 }
-
-#ifdef  USE_FULL_ASSERT
+#ifdef USE_FULL_ASSERT
 /**
   * @brief  Reports the name of the source file and the source line number
   *         where the assert_param error has occurred.

@@ -41,7 +41,7 @@ Byte:  | 0xAA | 0x55 | SEQ | TYPE | LEN |   PAYLOAD    | CRC8  | 0x5A |
 ### Giai đoạn 2 — Mở rộng (Cảm biến + Hiệu chỉnh + Flash STM32)
 | Mã `TYPE` | Hằng số trong C | Chiều | Nội dung `PAYLOAD` (Little-Endian, fixed-point) |
 | :---: | :--- | :---: | :--- |
-| `0x02` | `PROTO_MSG_SENSOR_DATA` | STM32 → ESP32 | **13 bytes:** `ntc_raw(u16)`, `ntc_cal_x100(i16)`, `ldr_raw(u16)`, `ldr_pct_x10(u16)`, `dht_temp_x10(i16)`, `dht_humi_x10(u16)`, `alarm_flags(u8)`. |
+| `0x02` | `PROTO_MSG_SENSOR_DATA` | STM32 → ESP32 | **13 bytes:** `ntc_raw(u16)`, `ntc_cal_x100(i16)`, `ldr_raw(u16)`, `ldr_pct_x10(u16)`, `dht_temp_x10(i16)`, `dht_humi_x10(u16)`, `alarm_flags(u8)` (bit0: NTC vượt ngưỡng, bit1: lỗi DHT11, bit2: NTC hở/chập). |
 | `0x03` | `PROTO_MSG_CMD_CONTROL` | ESP32 ↔ STM32 | Lệnh điều khiển (`0x01`: Get Config, `0x02`: Reset Default Config, `0x03`: Ping). |
 | `0x04` | `PROTO_MSG_SENSOR_CONFIG` | ESP32 → STM32 | **14 bytes:** `period_ms(u16)`, `ntc_gain_x100(i16)`, `ntc_offset_x100(i16)`, `ldr_gain_x100(i16)`, `ldr_offset_x100(i16)`, `ema_alpha(u8)`, `temp_thresh_x100(i16)`, `save_flash(u8)`. |
 
