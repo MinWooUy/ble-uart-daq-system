@@ -10,6 +10,11 @@ from datetime import datetime
 import paho.mqtt.client as mqtt
 
 PREFIX = "khtn/daq_giahuy"
+STUDENTS = (
+    ("23207064", "BuiGiaHuy"),
+    ("23207077", "Lê Phan Thanh Liêm"),
+    ("23207062", "Nguyễn Việt Hùng"),
+)
 
 
 def parse_args():
@@ -75,8 +80,11 @@ def main():
             if client.is_connected():
                 client.publish(f"{prefix}/sensor", json.dumps(sensor), qos=0, retain=False)
                 if seq % 5 == 1:
-                    student = {"seq": seq, "id": "23207064", "name": "BuiGiaHuy", "rssi": random.randint(-70, -45)}
-                    client.publish(f"{prefix}/student", json.dumps(student), qos=0, retain=False)
+                    for offset, (student_id, name) in enumerate(STUDENTS):
+                        student = {"seq": (seq + offset) % 256, "id": student_id, "name": name,
+                                   "rssi": random.randint(-70, -45)}
+                        client.publish(f"{prefix}/student", json.dumps(student, ensure_ascii=False),
+                                       qos=0, retain=False)
                 print(f"{datetime.now().isoformat(timespec='seconds')} sensor seq={seq} temp={temp}", flush=True)
             time.sleep(args.interval)
     except KeyboardInterrupt:

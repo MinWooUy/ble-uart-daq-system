@@ -4,7 +4,11 @@
   const TOPICS = { sensor: `${PREFIX}/sensor`, student: `${PREFIX}/student`, set: `${PREFIX}/config/set`, ack: `${PREFIX}/config/ack` };
   const $ = (id) => document.getElementById(id);
   const MAX_SAMPLES = 50;
-  const students = new Map();
+  const students = new Map([
+    ["23207064", { id: "23207064", name: "BuiGiaHuy", rssi: null, updatedAt: null }],
+    ["23207077", { id: "23207077", name: "Lê Phan Thanh Liêm", rssi: null, updatedAt: null }],
+    ["23207062", { id: "23207062", name: "Nguyễn Việt Hùng", rssi: null, updatedAt: null }]
+  ]);
   const charts = [];
   let client = null;
   let nextReqId = 1;
@@ -69,7 +73,7 @@
     body.replaceChildren();
     for (const item of [...students.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
       const row = document.createElement('tr');
-      [item.id, item.name, `${item.rssi} dBm`, new Date(item.updatedAt).toLocaleTimeString('vi-VN')].forEach((value) => {
+      [item.id, item.name, item.updatedAt ? `${item.rssi} dBm` : '—', item.updatedAt ? new Date(item.updatedAt).toLocaleTimeString('vi-VN') : 'Chưa ghi nhận'].forEach((value) => {
         const td = document.createElement('td');
         td.textContent = value;
         row.append(td);
@@ -124,7 +128,7 @@
     active.on('error', (err) => { if (active === client) setConnection(`Lỗi MQTT: ${err.message}`, 'error'); });
   }
   function exportStudents() {
-    const csv = [['MSSV', 'Ho ten', 'RSSI (dBm)', 'Cap nhat'], ...[...students.values()].map((item) => [item.id, item.name, item.rssi, new Date(item.updatedAt).toLocaleString('vi-VN')])]
+    const csv = [['MSSV', 'Ho ten', 'RSSI (dBm)', 'Cap nhat'], ...[...students.values()].map((item) => [item.id, item.name, item.updatedAt ? item.rssi : '', item.updatedAt ? new Date(item.updatedAt).toLocaleString('vi-VN') : 'Chưa ghi nhận'])]
       .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(',')).join('\r\n');
     const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -159,5 +163,6 @@
   });
   $('config-form').addEventListener('submit', sendConfig);
   $('export-students').addEventListener('click', exportStudents);
+  renderStudents();
   if (location.protocol === 'https:') $('broker-url').value = 'wss://broker.emqx.io:8084/mqtt';
 })();
