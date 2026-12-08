@@ -24,6 +24,7 @@
 #include <string.h>
 #include "uart2_driver.h"
 #include "protocol.h"
+#include "flash_storage.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -34,6 +35,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define ENABLE_LOOPBACK_TEST 0
+#define CFG_FLASH_ADDR 0x0800F800UL // 2 KB cuối Flash, linker đã giảm FLASH còn 62K
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -49,6 +51,14 @@ static proto_parser_t proto_parser;
 static proto_frame_t rx_frame;
 static uint8_t tx_seq = 0;
 static uint32_t last_tick = 0;
+
+// Cấu hình mặc định khi Flash trống/hỏng (period 2000 ms giữ nguyên nhịp LED như Giai đoạn 1)
+static const proto_sensor_config_t CFG_DEFAULT = {
+	.period_ms = 2000, .ntc_gain_x100 = 100, .ntc_offset_x100 = 0,
+	.ldr_gain_x100 = 100, .ldr_offset_x100 = 0, .ema_alpha = 30,
+	.temp_thresh_x100 = 4000, .save_flash = 0
+};
+static proto_sensor_config_t g_cfg;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -96,6 +106,96 @@ void send_nack(uint8_t nack_seq, uint8_t err_code){
 		uart2_send_bytes(raw, raw_len);
 	}
 }
+
+// Đổi kết quả parser sang mã lỗi NACK theo docs/protocol_spec.md
+static uint8_t nack_code_from(proto_parse_result_t res){
+	switch(res){
+		case PROTO_PARSE_ERR_CRC: return PROTO_NACK_CRC;
+		case PROTO_PARSE_ERR_EOF: return PROTO_NACK_EOF;
+		case PROTO_PARSE_ERR_LEN: return PROTO_NACK_LEN;
+		default: return PROTO_NACK_INVALID;
+	}
+}
+
+/* ---- Flash nội: hàm nền tảng cho common/storage/flash_storage ----
+ * Xóa page mất 20-40 ms, CPU đứng trong lúc đó (kể cả ngắt USART2)
+ * -> chỉ ghi khi nhận SENSOR_CONFIG có save_flash == 1, không ghi định kỳ. */
+static bool stm32_flash_erase(uint32_t addr){
+	FLASH_EraseInitTypeDef erase = {0};
+	uint32_t page_err = 0;
+	erase.TypeErase = FLASH_TYPEERASE_PAGES;
+	erase.PageAddress = addr;
+	erase.NbPages = 1;
+
+	HAL_FLASH_Unlock();
+	HAL_StatusTypeDef st = HAL_FLASHEx_Erase(&erase, &page_err);
+	HAL_FLASH_Lock();
+	return st == HAL_OK;
+}
+
+static bool stm32_flash_program_u16(uint32_t addr, uint16_t value){
+	HAL_FLASH_Unlock();
+	HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, addr, value);
+	HAL_FLASH_Lock();
+	return st == HAL_OK;
+}
+
+static void stm32_flash_read(uint32_t addr, uint8_t *dst, uint16_t len){
+	memcpy(dst, (const void *)addr, len);
+}
+
+static const flash_storage_if_t stm32_flash_if = {
+	CFG_FLASH_ADDR, stm32_flash_erase, stm32_flash_program_u16, stm32_flash_read
+};
+
+// Miền giá trị hợp lệ (gain 0.01..10.00, alpha 1..100 %, ngưỡng -40..125 °C)
+static bool cfg_is_valid(const proto_sensor_config_t *c){
+	return c->period_ms >= 100U && c->period_ms <= 60000U &&
+	       c->ntc_gain_x100 >= 1 && c->ntc_gain_x100 <= 1000 &&
+	       c->ldr_gain_x100 >= 1 && c->ldr_gain_x100 <= 1000 &&
+	       c->ema_alpha >= 1U && c->ema_alpha <= 100U &&
+	       c->temp_thresh_x100 >= -4000 && c->temp_thresh_x100 <= 12500 &&
+	       c->save_flash <= 1U;
+}
+
+static void print_cfg(const char *tag, const proto_sensor_config_t *c){
+	char buf[128];
+	snprintf(buf, sizeof(buf), "%s period=%u ntc=%d/%d ldr=%d/%d alpha=%u thresh=%d\r\n", tag,
+	         c->period_ms, c->ntc_gain_x100, c->ntc_offset_x100, c->ldr_gain_x100, c->ldr_offset_x100,
+	         c->ema_alpha, c->temp_thresh_x100);
+	pc_console_print(buf);
+}
+
+// Boot: Flash hợp lệ thì nạp, trống/hỏng/ngoài miền thì dùng mặc định
+static void cfg_load_at_boot(void){
+	flash_storage_init(&stm32_flash_if);
+	if(flash_storage_load(&g_cfg) && cfg_is_valid(&g_cfg)){
+		print_cfg("[CFG] FLASH", &g_cfg);
+	}else{
+		g_cfg = CFG_DEFAULT;
+		print_cfg("[CFG] DEFAULT", &g_cfg);
+	}
+}
+
+// Nhận SENSOR_CONFIG: kiểm tra -> áp dụng -> ghi Flash (nếu save_flash) -> ACK; lỗi thì NACK
+static void handle_sensor_config(const proto_frame_t *f){
+	proto_sensor_config_t c;
+	if(!proto_unpack_sensor_config(f->payload, f->len, &c) || !cfg_is_valid(&c)){
+		pc_console_print("[CFG] INVALID\r\n");
+		send_nack(f->seq, PROTO_NACK_INVALID);
+		return;
+	}
+
+	g_cfg = c;
+	if(c.save_flash == 1U && !flash_storage_save(&c)){
+		pc_console_print("[CFG] FLASH WRITE FAIL\r\n");
+		send_nack(f->seq, PROTO_NACK_FLASH);
+		return;
+	}
+
+	print_cfg(c.save_flash ? "[CFG] SET+SAVED" : "[CFG] SET", &g_cfg);
+	send_ack(f->seq);
+}
 /* USER CODE END 0 */
 
 /**
@@ -133,6 +233,7 @@ int main(void)
   uart2_driver_init();
   proto_parser_init(&proto_parser);
   pc_console_print("\r\n=== STM32 MCU2 READY ===\r\n");
+  cfg_load_at_boot();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -157,6 +258,8 @@ int main(void)
 				  snprintf(log_buf, sizeof(log_buf), "[STUDENT] SEQ=%u | DATA=%s\r\n", rx_frame.seq, data_str);
 				  pc_console_print(log_buf);
 				  send_ack(rx_frame.seq);
+			  }else if(rx_frame.type == PROTO_MSG_SENSOR_CONFIG){
+				  handle_sensor_config(&rx_frame);
 			  }else if(rx_frame.type == PROTO_MSG_ACK && rx_frame.len >= 1u){
 				  snprintf(log_buf, sizeof(log_buf), "[ACK RX] ACK_SEQ=%u\r\n", rx_frame.payload[0]);
 				  pc_console_print(log_buf);
@@ -165,12 +268,12 @@ int main(void)
 			  char err_buf[64];
 			  snprintf(err_buf, sizeof(err_buf), "[PARSE ERR] code=%d\r\n", (int)res);
 			  pc_console_print(err_buf);
-			  send_nack(proto_parser.frame.seq, (uint8_t)res);
+			  send_nack(proto_parser.frame.seq, nack_code_from(res));
 		  }
 	  }
 
-	  // Nhịp Non-blocking mỗi 2 giây: nháy LED + tự gửi frame test khi bật Loopback
-	  if(HAL_GetTick() - last_tick >= 2000U){
+	  // Nhịp Non-blocking theo g_cfg.period_ms (mặc định 2000 ms): nháy LED + tự gửi frame test khi bật Loopback
+	  if(HAL_GetTick() - last_tick >= g_cfg.period_ms){
 		  last_tick = HAL_GetTick();
 		  HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
 

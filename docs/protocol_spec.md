@@ -36,7 +36,7 @@ Byte:  | 0xAA | 0x55 | SEQ | TYPE | LEN |   PAYLOAD    | CRC8  | 0x5A |
 | :---: | :--- | :---: | :--- |
 | `0x01` | `PROTO_MSG_STUDENT_DATA` | MCU1 → MCU2 | Chuỗi ASCII `<MSSV>:<Name>` (VD: `"23207064:BuiGiaHuy"`, tách từ BLE Local Name `SV:<MSSV>:<Name>`). |
 | `0x06` | `PROTO_MSG_ACK` | MCU2 → MCU1 | `[ACK_SEQ (1B)]` — xác nhận STM32 đã nhận & giải mã đúng gói số `ACK_SEQ`. |
-| `0x15` | `PROTO_MSG_NACK` | MCU2 → MCU1 | `[ERR_SEQ (1B)] [ERR_CODE (1B)]` — báo gói lỗi (`0x01`: CRC, `0x02`: EOF, `0x03`: LEN). |
+| `0x15` | `PROTO_MSG_NACK` | MCU2 → MCU1 | `[ERR_SEQ (1B)] [ERR_CODE (1B)]` — báo gói lỗi (`0x01`: CRC, `0x02`: EOF, `0x03`: LEN, `0x04`: payload sai độ dài / ngoài miền hợp lệ, `0x05`: ghi Flash lỗi). |
 
 ### Giai đoạn 2 — Mở rộng (Cảm biến + Hiệu chỉnh + Flash STM32)
 | Mã `TYPE` | Hằng số trong C | Chiều | Nội dung `PAYLOAD` (Little-Endian, fixed-point) |

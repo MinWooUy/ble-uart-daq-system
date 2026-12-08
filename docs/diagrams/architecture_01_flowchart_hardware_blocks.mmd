@@ -1,0 +1,41 @@
+flowchart LR
+    PHONE["📱 iPhone - LightBlue<br/>BLE Advertising<br/>Local Name = SV:MSSV:Ten"]
+
+    subgraph MCU1["⚙️ MCU1: ESP32-S - Arduino IDE"]
+        direction TB
+        BLE["📡 BLE Active Scan"]
+        E_U2["🔌 Serial2 - UART2<br/>GPIO17 TX / GPIO16 RX"]
+        E_U0["🔌 Serial - UART0 USB"]
+    end
+
+    subgraph MCU2["⚙️ MCU2: STM32F103C8T6 - STM32CubeIDE, 72 MHz"]
+        direction TB
+        S_U2["🔌 USART2 - LL + IRQ<br/>PA3 RX / PA2 TX"]
+        S_U1["🔌 USART1 - HAL<br/>PA9 TX / PA10 RX"]
+        LED["💡 LED PC13"]
+        SWD["🔧 SWD PA13 / PA14"]
+    end
+
+    CH340["🔌 USB-TTL CH340<br/>jumper 3.3V"]
+    PCCON["🖥️ PC Console<br/>Tera Term / PuTTY"]
+    SERMON["🖥️ Arduino Serial Monitor"]
+    STLINK["🔧 ST-Link V2<br/>OpenOCD"]
+
+    PHONE -- "BLE adv + scan response" --> BLE
+    BLE -- "proto_encode" --> E_U2
+    E_U2 -- "STUDENT_DATA frame<br/>115200 8N1" --> S_U2
+    S_U2 -- "ACK / NACK frame" --> E_U2
+    S_U1 -- "log text" --> CH340
+    CH340 -- "USB COM" --> PCCON
+    E_U0 -- "debug log" --> SERMON
+    STLINK -- "nạp / debug" --> SWD
+
+    classDef phone fill:#FFE4B5,stroke:#333,stroke-width:2px,color:black
+    classDef periph fill:#87CEEB,stroke:#333,stroke-width:2px,color:darkblue
+    classDef host fill:#90EE90,stroke:#333,stroke-width:2px,color:darkgreen
+    classDef tool fill:#E6E6FA,stroke:#333,stroke-width:2px,color:darkblue
+
+    class PHONE phone
+    class BLE,E_U2,E_U0,S_U2,S_U1,LED,SWD periph
+    class PCCON,SERMON host
+    class CH340,STLINK tool

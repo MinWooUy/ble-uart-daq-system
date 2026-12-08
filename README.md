@@ -20,6 +20,8 @@
 [PC Console]  ──(Hiển thị thông tin sinh viên & trạng thái gói tin)
 ```
 
+Sơ đồ khối chi tiết (phần cứng, firmware, sequence, state machine, bản đồ module) bằng Mermaid: [`docs/architecture.md`](docs/architecture.md).
+
 ---
 
 ## 2. Cấu trúc thư mục
@@ -27,6 +29,8 @@
 ```text
 ble-uart-daq-system/
 ├── docs/
+│   ├── architecture.md                   # Block diagram Mermaid: phần cứng, firmware, sequence, FSM, bản đồ module
+│   ├── diagrams/                         # Bản .mmd + .svg của các sơ đồ trong architecture.md
 │   ├── hardware_wiring.md                # Sơ đồ nối dây ESP32 <-> STM32 <-> CH340, LightBlue & 3 cảm biến
 │   ├── protocol_spec.md                  # Đặc tả khung truyền v1/v2, CRC-8 & mã giả Encode / Decode
 │   ├── ring_buffer_and_isr_design.md     # Thiết kế Ring Buffer (SPSC) & mã giả Ngắt UART RXNE/TXE
@@ -37,9 +41,11 @@ ble-uart-daq-system/
 ├── common/                               # Thư viện C99 thuần dùng chung cho cả ESP32 và STM32
 │   ├── ring_buffer/
 │   │   ├── ring_buffer.h / ring_buffer.c
-│   └── protocol/
-│       ├── crc8.h / crc8.c
-│       └── protocol.h / protocol.c
+│   ├── protocol/
+│   │   ├── crc8.h / crc8.c
+│   │   └── protocol.h / protocol.c
+│   └── storage/
+│       └── flash_storage.h / flash_storage.c # Lưu/đọc cấu hình cảm biến trên Flash (an toàn khi mất điện)
 ├── firmware/
 │   ├── esp32_mcu1/                       # MCU1: ESP32-S (Arduino IDE)
 │   │   └── esp32_ble_gateway/
@@ -53,7 +59,8 @@ ble-uart-daq-system/
 ├── tests/                                # Unit test C99 thuần chạy trên PC
 │   └── common/
 │       ├── tb_ring_buffer.c
-│       └── tb_protocol.c
+│       ├── tb_protocol.c
+│       └── tb_flash_storage.c            # Giả lập Flash F1 + cắt điện giữa chừng
 ├── scripts/                              # Script tự động hóa đa nền tảng
 │   └── run_tb.py                         # Build & chạy unit test trên Linux / CMD / PowerShell / Git Bash
 ├── web_dashboard/                        # Web Dashboard HTML/CSS/JS qua MQTT WebSocket (Giai đoạn 2)
@@ -70,6 +77,7 @@ Yêu cầu Python 3 và `gcc`/`cc`/`clang` trong `PATH` (chạy như nhau trên 
 python scripts/run_tb.py                # Build & chạy toàn bộ unit test (ring_buffer + protocol)
 python scripts/run_tb.py ring_buffer    # Chạy riêng ring_buffer
 python scripts/run_tb.py protocol       # Chạy riêng protocol (CRC-8 + Encode + Parser)
+python scripts/run_tb.py flash_storage  # Chạy riêng flash_storage (lưu cấu hình + cắt điện)
 python scripts/run_tb.py --clean        # Xóa thư mục build/
 ```
 

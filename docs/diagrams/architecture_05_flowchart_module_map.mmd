@@ -1,0 +1,47 @@
+flowchart LR
+    subgraph LIB["📦 common/"]
+        RBH["ring_buffer/ring_buffer.c"]
+        PRH["protocol/protocol.c"]
+        CRH["protocol/crc8.c"]
+        PRH --> CRH
+    end
+
+    subgraph FW1["⚙️ firmware/esp32_mcu1/esp32_ble_gateway/"]
+        INO["esp32_ble_gateway.ino"]
+        SRC["src/common/ - bản copy hoặc junction"]
+        INO --> SRC
+    end
+
+    subgraph FW2["⚙️ firmware/stm32_mcu2/mcu2_ble_fw/Core/"]
+        MAIN["Src/main.c"]
+        IT["Src/stm32f1xx_it.c"]
+        U2["Src/uart2_driver.c"]
+        MAIN --> U2
+        IT --> U2
+    end
+
+    subgraph TST["✅ tests/common/"]
+        TBR["tb_ring_buffer.c"]
+        TBP["tb_protocol.c"]
+    end
+
+    RUN["🐍 scripts/run_tb.py<br/>gcc / cc / clang"]
+    PCC["🖥️ pc_console/ - Giai đoạn 2"]
+
+    SRC -. "copy của" .-> PRH
+    MAIN --> PRH
+    U2 --> RBH
+    TBR --> RBH
+    TBP --> PRH
+    RUN -- "build + run" --> TBR
+    RUN -- "build + run" --> TBP
+
+    classDef lib fill:#90EE90,stroke:#333,stroke-width:2px,color:darkgreen
+    classDef fw fill:#87CEEB,stroke:#333,stroke-width:2px,color:darkblue
+    classDef test fill:#FFE4B5,stroke:#333,stroke-width:2px,color:black
+    classDef todo fill:#D3D3D3,stroke:#666,stroke-width:2px,stroke-dasharray:5 5,color:black
+
+    class RBH,PRH,CRH lib
+    class INO,SRC,MAIN,IT,U2 fw
+    class TBR,TBP,RUN test
+    class PCC todo

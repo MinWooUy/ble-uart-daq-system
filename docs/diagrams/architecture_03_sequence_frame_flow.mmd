@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant PH as 📱 iPhone LightBlue
+    participant E as ⚙️ ESP32 MCU1
+    participant S as ⚙️ STM32 MCU2
+    participant PC as 🖥️ PC Console
+
+    PH-)E: BLE adv, Local Name SV:23207064:BuiGiaHuy
+    Note over E: onResult: tên bắt đầu SV:<br/>và đã qua 2000 ms từ lần gửi trước
+    E->>E: payload = tên bỏ 3 ký tự đầu<br/>proto_encode seq=N, type=0x01
+    E->>S: AA 55 N 01 LEN payload CRC8 5A
+    Note over S: ISR RXNE đẩy từng byte vào rx_rb<br/>main loop feed proto_parser_feed
+
+    alt PROTO_PARSE_OK, type STUDENT_DATA
+        S->>PC: [STUDENT] SEQ=N | DATA=23207064:BuiGiaHuy
+        S->>E: ACK frame, type=0x06, payload ack_seq=N
+        E->>E: Serial: [ESP32 RX] STM32 ACK | ACK_SEQ=N
+    else PROTO_PARSE_ERR_LEN / ERR_CRC / ERR_EOF
+        S->>PC: [PARSE ERR] code=2|3|4
+        S->>E: NACK frame, type=0x15, payload seq, err_code
+        E->>E: Serial: [ESP32 RX] STM32 NACK | ERR_SEQ CODE
+    end

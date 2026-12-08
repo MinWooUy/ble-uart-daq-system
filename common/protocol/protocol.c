@@ -131,3 +131,74 @@ proto_parse_result_t proto_parser_feed(proto_parser_t *parser, uint8_t byte, pro
 
 	return PROTO_PARSE_INCOMPLETE;
 }
+
+// Ghi/đọc 16-bit Little-Endian: byte thấp trước, không phụ thuộc padding struct
+static uint8_t *put_u16(uint8_t *p, uint16_t v){
+	p[0] = (uint8_t)(v & 0xFFU);
+	p[1] = (uint8_t)((v >> 8) & 0xFFU);
+	return p + 2;
+}
+
+static uint16_t get_u16(const uint8_t *p){
+	return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+uint8_t proto_pack_sensor_data(const proto_sensor_data_t *d, uint8_t *out){
+	if(d == NULL || out == NULL) return 0;
+
+	uint8_t *p = out;
+	p = put_u16(p, d->ntc_raw);
+	p = put_u16(p, (uint16_t)d->ntc_cal_x100);
+	p = put_u16(p, d->ldr_raw);
+	p = put_u16(p, d->ldr_pct_x10);
+	p = put_u16(p, (uint16_t)d->dht_temp_x10);
+	p = put_u16(p, d->dht_humi_x10);
+	*p = d->alarm_flags;
+
+	return (uint8_t)PROTO_SENSOR_DATA_LEN;
+}
+
+bool proto_unpack_sensor_data(const uint8_t *in, uint8_t len, proto_sensor_data_t *d){
+	if(in == NULL || d == NULL || len != PROTO_SENSOR_DATA_LEN) return false;
+
+	d->ntc_raw = get_u16(&in[0]);
+	d->ntc_cal_x100 = (int16_t)get_u16(&in[2]);
+	d->ldr_raw = get_u16(&in[4]);
+	d->ldr_pct_x10 = get_u16(&in[6]);
+	d->dht_temp_x10 = (int16_t)get_u16(&in[8]);
+	d->dht_humi_x10 = get_u16(&in[10]);
+	d->alarm_flags = in[12];
+
+	return true;
+}
+
+uint8_t proto_pack_sensor_config(const proto_sensor_config_t *c, uint8_t *out){
+	if(c == NULL || out == NULL) return 0;
+
+	uint8_t *p = out;
+	p = put_u16(p, c->period_ms);
+	p = put_u16(p, (uint16_t)c->ntc_gain_x100);
+	p = put_u16(p, (uint16_t)c->ntc_offset_x100);
+	p = put_u16(p, (uint16_t)c->ldr_gain_x100);
+	p = put_u16(p, (uint16_t)c->ldr_offset_x100);
+	*p++ = c->ema_alpha;
+	p = put_u16(p, (uint16_t)c->temp_thresh_x100);
+	*p = c->save_flash;
+
+	return (uint8_t)PROTO_SENSOR_CONFIG_LEN;
+}
+
+bool proto_unpack_sensor_config(const uint8_t *in, uint8_t len, proto_sensor_config_t *c){
+	if(in == NULL || c == NULL || len != PROTO_SENSOR_CONFIG_LEN) return false;
+
+	c->period_ms = get_u16(&in[0]);
+	c->ntc_gain_x100 = (int16_t)get_u16(&in[2]);
+	c->ntc_offset_x100 = (int16_t)get_u16(&in[4]);
+	c->ldr_gain_x100 = (int16_t)get_u16(&in[6]);
+	c->ldr_offset_x100 = (int16_t)get_u16(&in[8]);
+	c->ema_alpha = in[10];
+	c->temp_thresh_x100 = (int16_t)get_u16(&in[11]);
+	c->save_flash = in[13];
+
+	return true;
+}

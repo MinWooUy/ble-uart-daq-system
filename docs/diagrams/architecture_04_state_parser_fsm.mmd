@@ -1,0 +1,18 @@
+stateDiagram-v2
+    [*] --> WAIT_SOF1
+    WAIT_SOF1 --> WAIT_SOF1: byte khác 0xAA
+    WAIT_SOF1 --> WAIT_SOF2: 0xAA
+    WAIT_SOF2 --> READ_SEQ: 0x55
+    WAIT_SOF2 --> WAIT_SOF2: 0xAA lặp lại
+    WAIT_SOF2 --> WAIT_SOF1: byte khác
+    READ_SEQ --> READ_TYPE: lưu seq
+    READ_TYPE --> READ_LEN: lưu type
+    READ_LEN --> WAIT_SOF1: LEN lớn hơn 64, trả ERR_LEN
+    READ_LEN --> READ_CRC: LEN = 0
+    READ_LEN --> READ_PAYLOAD: LEN từ 1 đến 64
+    READ_PAYLOAD --> READ_PAYLOAD: còn thiếu byte
+    READ_PAYLOAD --> READ_CRC: đủ LEN byte
+    READ_CRC --> READ_EOF: lưu rx_crc
+    READ_EOF --> WAIT_SOF1: khác 0x5A, trả ERR_EOF
+    READ_EOF --> WAIT_SOF1: CRC sai, trả ERR_CRC
+    READ_EOF --> WAIT_SOF1: CRC đúng, trả OK + out_frame

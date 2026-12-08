@@ -146,6 +146,77 @@ static void test_back_to_back(void) {
     assert(ok_count == 2);
 }
 
+/*Test pack/unpack SENSOR_DATA: đúng 13 byte, Little-Endian, giữ dấu số âm */
+static void test_sensor_data_pack(void) {
+    proto_sensor_data_t d = {.ntc_raw = 0x0ABC, .ntc_cal_x100 = -1234, .ldr_raw = 4095,
+                             .ldr_pct_x10 = 1000, .dht_temp_x10 = -50, .dht_humi_x10 = 655, .alarm_flags = 0x01};
+    uint8_t buf[PROTO_MAX_PAYLOAD];
+    assert(proto_pack_sensor_data(&d, buf) == PROTO_SENSOR_DATA_LEN);
+    assert(buf[0] == 0xBC && buf[1] == 0x0A); /* byte thấp trước */
+    assert(buf[12] == 0x01);
+
+    proto_sensor_data_t r = {0};
+    assert(proto_unpack_sensor_data(buf, PROTO_SENSOR_DATA_LEN, &r));
+    assert(r.ntc_raw == d.ntc_raw && r.ntc_cal_x100 == d.ntc_cal_x100 && r.ldr_raw == d.ldr_raw);
+    assert(r.ldr_pct_x10 == d.ldr_pct_x10 && r.dht_temp_x10 == d.dht_temp_x10);
+    assert(r.dht_humi_x10 == d.dht_humi_x10 && r.alarm_flags == d.alarm_flags);
+
+    assert(!proto_unpack_sensor_data(buf, PROTO_SENSOR_DATA_LEN - 1U, &r)); /* sai độ dài */
+    assert(proto_pack_sensor_data(NULL, buf) == 0);
+}
+
+/*Test pack/unpack SENSOR_CONFIG: đúng 14 byte, vị trí từng trường theo protocol_spec.md */
+static void test_sensor_config_pack(void) {
+    proto_sensor_config_t c = {.period_ms = 0x1234, .ntc_gain_x100 = 100, .ntc_offset_x100 = -200,
+                               .ldr_gain_x100 = 150, .ldr_offset_x100 = 5, .ema_alpha = 30,
+                               .temp_thresh_x100 = 4000, .save_flash = 1};
+    uint8_t buf[PROTO_MAX_PAYLOAD];
+    assert(proto_pack_sensor_config(&c, buf) == PROTO_SENSOR_CONFIG_LEN);
+    assert(buf[0] == 0x34 && buf[1] == 0x12);
+    assert(buf[4] == 0x38 && buf[5] == 0xFF); /* -200 = 0xFF38 */
+    assert(buf[10] == 30);                    /* ema_alpha */
+    assert(buf[11] == 0xA0 && buf[12] == 0x0F); /* 4000 = 0x0FA0 */
+    assert(buf[13] == 1);                     /* save_flash */
+
+    proto_sensor_config_t r = {0};
+    assert(proto_unpack_sensor_config(buf, PROTO_SENSOR_CONFIG_LEN, &r));
+    assert(r.period_ms == c.period_ms && r.ntc_gain_x100 == c.ntc_gain_x100);
+    assert(r.ntc_offset_x100 == c.ntc_offset_x100 && r.ldr_gain_x100 == c.ldr_gain_x100);
+    assert(r.ldr_offset_x100 == c.ldr_offset_x100 && r.ema_alpha == c.ema_alpha);
+    assert(r.temp_thresh_x100 == c.temp_thresh_x100 && r.save_flash == c.save_flash);
+
+    assert(!proto_unpack_sensor_config(buf, PROTO_SENSOR_CONFIG_LEN + 1U, &r));
+    assert(!proto_unpack_sensor_config(NULL, PROTO_SENSOR_CONFIG_LEN, &r));
+}
+
+/*Test SENSOR_CONFIG đi trọn vòng: pack -> encode -> parser -> unpack */
+static void test_sensor_config_over_frame(void) {
+    proto_sensor_config_t c = {.period_ms = 500, .ntc_gain_x100 = 100, .ntc_offset_x100 = 200,
+                               .ldr_gain_x100 = 100, .ldr_offset_x100 = 0, .ema_alpha = 50,
+                               .temp_thresh_x100 = 3500, .save_flash = 1};
+    proto_frame_t tx = {0};
+    tx.seq = 20;
+    tx.type = PROTO_MSG_SENSOR_CONFIG;
+    tx.len = proto_pack_sensor_config(&c, tx.payload);
+
+    uint8_t raw[PROTO_MAX_FRAME_SIZE];
+    uint16_t raw_len = proto_encode(&tx, raw, sizeof(raw));
+    assert(raw_len == PROTO_OVERHEAD + PROTO_SENSOR_CONFIG_LEN);
+
+    proto_parser_t parser;
+    proto_frame_t rx = {0};
+    proto_parser_init(&parser);
+    proto_parse_result_t res = PROTO_PARSE_INCOMPLETE;
+    for (uint16_t i = 0; i < raw_len; i++) {
+        res = proto_parser_feed(&parser, raw[i], &rx);
+    }
+    assert(res == PROTO_PARSE_OK && rx.type == PROTO_MSG_SENSOR_CONFIG);
+
+    proto_sensor_config_t r = {0};
+    assert(proto_unpack_sensor_config(rx.payload, rx.len, &r));
+    assert(r.period_ms == 500 && r.ntc_offset_x100 == 200 && r.temp_thresh_x100 == 3500 && r.save_flash == 1);
+}
+
 int main(void){
 	test_crc8();
     test_encode_decode();
@@ -153,7 +224,10 @@ int main(void){
     test_zero_payload();
     test_crc_error();
     test_back_to_back();
+    test_sensor_data_pack();
+    test_sensor_config_pack();
+    test_sensor_config_over_frame();
 
-    printf("tb_protocol: ALL 6 TESTS PASS\n");
+    printf("tb_protocol: ALL 9 TESTS PASS\n");
     return 0;
 }
