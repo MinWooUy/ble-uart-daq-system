@@ -51,7 +51,7 @@ BLEAdvertisedDeviceCallbacks{
       String payload = name.substring(3); // Bỏ "SV" -> Còn 23207064:BuiGiaHuy
       send_student_frame(payload.c_str());
     }
-  }
+  } 
 };
 
 void process_stm32_rx(void){
