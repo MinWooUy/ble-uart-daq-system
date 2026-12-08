@@ -48,6 +48,18 @@
    ```text
    SV:<MSSV>:<Ten>
    ```
-   Ví dụ: `SV:22120123:NguyenAn`
+   Ví dụ: `SV:23207064:BuiGiaHuy`
 3. Bật phát quảng bá và **giữ màn hình điện thoại sáng (app ở foreground)** trong lúc test.
 4. Bên ESP32 nhớ bật **Active Scan** (`setActiveScan(true)`) để nhận được `Local Name` trong gói *Scan Response* của iOS.
+
+---
+
+## 5. Kết nối cảm biến trên STM32F103C8T6 (Giai đoạn 2)
+
+| Cảm biến | Chân STM32F103C8T6 | Ngoại vi | Ghi chú đấu nối phần cứng |
+| :--- | :---: | :---: | :--- |
+| **Nhiệt độ NTC (10kΩ)** | `PA0` | `ADC1_IN0` | Mắc cầu phân áp `3.3V ─ R_10k ─ PA0 ─ NTC ─ GND` *(hoặc dùng module có chân AO ra 3.3V)* |
+| **Quang trở LDR** | `PA1` | `ADC1_IN1` | Mắc cầu phân áp `3.3V ─ LDR ─ PA1 ─ R_10k ─ GND` *(hoặc dùng module có chân AO ra 3.3V)* |
+| **DHT11 (Nhiệt – Ẩm)** | `PB0` | `GPIO + TIM2 (1µs)` | Cấp nguồn `3.3V` + `GND`; nếu dùng DHT11 4 chân rời cần thêm điện trở kéo lên `4.7kΩ..10kΩ` từ `DATA` lên `3.3V` |
+
+> **An toàn ADC STM32F103:** Điện áp đưa vào chân `PA0`, `PA1` tuyệt đối **không vượt quá `3.3V`** (không lấy nguồn `5V` cho cầu phân áp cảm biến).

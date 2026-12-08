@@ -38,11 +38,14 @@ Byte:  | 0xAA | 0x55 | SEQ | TYPE | LEN |   PAYLOAD    | CRC8  | 0x5A |
 | `0x06` | `PROTO_MSG_ACK` | MCU2 → MCU1 | `[ACK_SEQ (1B)]` — xác nhận STM32 đã nhận & giải mã đúng gói số `ACK_SEQ`. |
 | `0x15` | `PROTO_MSG_NACK` | MCU2 → MCU1 | `[ERR_SEQ (1B)] [ERR_CODE (1B)]` — báo gói lỗi (`0x01`: CRC, `0x02`: EOF, `0x03`: LEN). |
 
-### Giai đoạn 2 — Chừa sẵn mở rộng
-| Mã `TYPE` | Hằng số trong C | Chiều | Nội dung `PAYLOAD` |
+### Giai đoạn 2 — Mở rộng (Cảm biến + Hiệu chỉnh + Flash STM32)
+| Mã `TYPE` | Hằng số trong C | Chiều | Nội dung `PAYLOAD` (Little-Endian, fixed-point) |
 | :---: | :--- | :---: | :--- |
-| `0x02` | `PROTO_MSG_SENSOR_DATA` | MCU1 ↔ MCU2 | Giá trị RSSI / cảm biến nhiệt độ nội STM32 / cảm biến ngoài. |
-| `0x03` | `PROTO_MSG_CMD_CONTROL` | MCU2 → MCU1 | Lệnh điều khiển từ PC Console (`0x01`: Start Scan, `0x02`: Stop Scan, `0x03`: Ping). |
+| `0x02` | `PROTO_MSG_SENSOR_DATA` | STM32 → ESP32 | **13 bytes:** `ntc_raw(u16)`, `ntc_cal_x100(i16)`, `ldr_raw(u16)`, `ldr_pct_x10(u16)`, `dht_temp_x10(i16)`, `dht_humi_x10(u16)`, `alarm_flags(u8)`. |
+| `0x03` | `PROTO_MSG_CMD_CONTROL` | ESP32 ↔ STM32 | Lệnh điều khiển (`0x01`: Get Config, `0x02`: Reset Default Config, `0x03`: Ping). |
+| `0x04` | `PROTO_MSG_SENSOR_CONFIG` | ESP32 → STM32 | **14 bytes:** `period_ms(u16)`, `ntc_gain_x100(i16)`, `ntc_offset_x100(i16)`, `ldr_gain_x100(i16)`, `ldr_offset_x100(i16)`, `ema_alpha(u8)`, `temp_thresh_x100(i16)`, `save_flash(u8)`. |
+
+> **Lưu ý đóng gói đa byte (Endianness):** Mọi trường 16-bit (`uint16_t`, `int16_t`) trong `PAYLOAD` quy ước truyền theo thứ tự **Little-Endian** (byte thấp trước, byte cao sau: `lo = val & 0xFF`, `hi = (val >> 8) & 0xFF`) bằng hàm `proto_pack_*` / `proto_unpack_*` để tránh lệch padding struct giữa STM32 và ESP32.
 
 ---
 

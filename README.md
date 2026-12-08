@@ -27,9 +27,11 @@
 ```text
 ble-uart-daq-system/
 ├── docs/
-│   ├── hardware_wiring.md                # Sơ đồ nối dây ESP32 <-> STM32 <-> CH340 & setup LightBlue iOS
-│   ├── protocol_spec.md                  # Đặc tả khung truyền, CRC-8 & mã giả Encode / State Machine Decode
+│   ├── hardware_wiring.md                # Sơ đồ nối dây ESP32 <-> STM32 <-> CH340, LightBlue & 3 cảm biến
+│   ├── protocol_spec.md                  # Đặc tả khung truyền v1/v2, CRC-8 & mã giả Encode / Decode
 │   ├── ring_buffer_and_isr_design.md     # Thiết kế Ring Buffer (SPSC) & mã giả Ngắt UART RXNE/TXE
+│   ├── mqtt_api_spec.md                  # Hợp đồng MQTT Topics & JSON Schema (Giai đoạn 2)
+│   ├── phase2_team_plan.md               # Phân rã công việc song song cho nhóm 3 thành viên (Giai đoạn 2)
 │   ├── stm32_clone_flashing_guide.md     # Chẩn đoán & nạp chip STM32F103 clone bằng OpenOCD CLI
 │   └── cross_platform_scripting_guide.md # Phương pháp viết script build/test đa nền tảng bằng Python
 ├── common/                               # Thư viện C99 thuần dùng chung cho cả ESP32 và STM32
@@ -54,7 +56,8 @@ ble-uart-daq-system/
 │       └── tb_protocol.c
 ├── scripts/                              # Script tự động hóa đa nền tảng
 │   └── run_tb.py                         # Build & chạy unit test trên Linux / CMD / PowerShell / Git Bash
-└── pc_console/                           # Công cụ Serial Console / Python mở rộng (Giai đoạn 2)
+├── web_dashboard/                        # Web Dashboard HTML/CSS/JS qua MQTT WebSocket (Giai đoạn 2)
+└── pc_console/                           # MQTT Database Logger (SQLite/CSV) & mock script (Giai đoạn 2)
 ```
 
 ---
@@ -96,7 +99,8 @@ python scripts/run_tb.py --clean        # Xóa thư mục build/
 - [x] **Tích hợp MCU1 (ESP32-S):** Viết `esp32_ble_gateway.ino` dùng chung `common/protocol/`, lọc `SV:`, gửi frame qua `Serial2` và giải mã `ACK`/`NACK`.
 - [x] **Kiểm thử toàn hệ thống thực tế:** `iPhone → ESP32-S ↔ STM32F103 → CH340 → PC Console` chạy ổn định 2 chiều, **0% mất gói, 0 lỗi CRC/EOF**.
 
-### Giai đoạn 2 — Mở rộng (Tùy chọn sau mốc v1.0)
-- [ ] Gửi kèm `RSSI` (cường độ tín hiệu BLE) hoặc cảm biến nhiệt độ nội STM32 qua `PROTO_MSG_SENSOR_DATA`.
-- [ ] Gửi lệnh điều khiển từ PC Console → STM32 → ESP32 (`START/STOP scan`, `PING`) qua `PROTO_MSG_CMD_CONTROL`.
-- [ ] Viết công cụ Python Console/GUI tại `pc_console/` để hiển thị bảng, thống kê gói tin và xuất log CSV.
+### Giai đoạn 2 — Mở rộng (Cảm biến + Flash STM32 + MQTT Web Dashboard — Nhóm 3 thành viên)
+*(Xem chi tiết phân chia công việc & hợp đồng API tại `docs/phase2_team_plan.md` và `docs/mqtt_api_spec.md`)*
+- [ ] **TV1 (`feat/stm32-sensor-flash`):** Mở rộng `common/protocol` v2 + đọc NTC (`PA0`), LDR (`PA1`), DHT11 (`PB0`) + hiệu chuẩn tuyến tính & lọc EMA + lưu cấu hình trên Flash nội STM32 (`0x0800F800`).
+- [ ] **TV2 (`feat/esp32-mqtt-gateway`):** Chạy song song `NimBLE` + Wi-Fi + MQTT (`Huge APP`), cầu nối 2 chiều `UART2 ↔ MQTT` kèm Retry khi mất `ACK`.
+- [ ] **TV3 (`feat/web-dashboard`):** Web Dashboard (`HTML/CSS/JS`, `mqtt.js`, `Chart.js`) xem đồ thị & hiệu chỉnh tham số + Python Database Logger (`SQLite`/`CSV`).
