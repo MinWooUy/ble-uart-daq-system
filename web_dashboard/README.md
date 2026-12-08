@@ -1,11 +1,21 @@
-# Web Dashboard (`web_dashboard/`) — Giai đoạn 2
+# Web Dashboard — Thành viên 3
 
-Giao diện giám sát cảm biến thời gian thực và hiệu chỉnh tham số 2 chiều cho STM32 qua **MQTT over WebSocket** (HTML + CSS + JS thuần, chạy trên Safari iPhone, Android và Laptop).
+Giao diện HTML/CSS/JS nhận dữ liệu từ MQTT qua WebSocket. Các topic và JSON bám theo `docs/mqtt_api_spec.md`.
 
-## Cấu trúc dự kiến (Thành viên 3 phụ trách)
-- `index.html`: Bố cục Live Cards (NTC, LDR, DHT11), Biểu đồ Real-time, Form Hiệu chỉnh tham số (có nút Lưu Flash STM32), Bảng Điểm danh BLE.
-- `style.css`: Giao diện responsive cho cả điện thoại và laptop.
-- `app.js`: Kết nối MQTT Broker qua `mqtt.js`, vẽ biểu đồ qua `Chart.js`, bám đúng hợp đồng JSON tại `docs/mqtt_api_spec.md`.
+## Chạy thử
 
-## Cách chạy nhanh
-Mở trực tiếp `index.html` trên trình duyệt (hoặc chạy Live Server / `python -m http.server 8000` trong thư mục này).
+1. Từ thư mục gốc của repository, cài thư viện Python: `python3 -m pip install --user -r pc_console/requirements.txt` (hoặc dùng môi trường ảo).
+2. Terminal 1: `python3 pc_console/mock_esp32_pub.py` — phát dữ liệu cảm biến/sinh viên giả và phản hồi cấu hình.
+3. Terminal 2: `cd web_dashboard && python3 -m http.server 8000`.
+4. Mở `http://localhost:8000`, nhấn **Kết nối**. Web dùng `ws://broker.emqx.io:8083/mqtt` theo hợp đồng nhóm. Nếu dùng HTTPS, web chọn `wss://broker.emqx.io:8084/mqtt`.
+5. Thử **Áp dụng cấu hình** và kiểm tra ACK. Có thể chỉnh URL broker nếu nhóm dùng broker khác.
+
+Cần internet để tải `mqtt.js`, `Chart.js` từ CDN và kết nối broker công khai. Topic công khai `khtn/daq_giahuy` có thể nhận dữ liệu từ người khác; dùng broker/topic riêng khi demo quan trọng.
+
+## Lưu lịch sử
+
+`python3 pc_console/mqtt_db_logger.py listen` — lưu vào `pc_console/daq_history.db`.
+
+`python3 pc_console/mqtt_db_logger.py export sensor sensor.csv` hoặc `python3 pc_console/mqtt_db_logger.py export student students.csv` — xuất CSV.
+
+Các lệnh hỗ trợ `--host`, `--port`, `--prefix` để dùng broker/topic khác; logger hỗ trợ `--db` trước lệnh `listen`/`export`.

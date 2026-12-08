@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>BLE–UART DAQ | Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img class="brand-logo" src="assets/logo-khtn.png" alt="Logo Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM"><div><span class="eyebrow">TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN · ĐHQG-HCM</span><h1>Trạm giám sát dữ liệu</h1><p>NTC, LDR, DHT11 và điểm danh BLE theo thời gian thực</p></div></div>
+    <div class="connection"><span id="connection-dot" class="dot"></span><span id="connection-status" role="status">Chưa kết nối</span></div>
+  </header>
+  <main>
+    <section class="panel broker-panel" aria-labelledby="broker-title">
+      <div><h2 id="broker-title">Kết nối MQTT</h2><p>Nhập địa chỉ WebSocket của broker dùng chung với ESP32.</p></div>
+      <form id="broker-form" class="broker-form">
+        <label for="broker-url">WebSocket URL</label>
+        <div class="input-row"><input id="broker-url" type="url" required spellcheck="false" value="ws://broker.emqx.io:8083/mqtt"><button id="connect-button" type="submit">Kết nối</button></div>
+      </form>
+    </section>
+
+    <section aria-labelledby="live-title"><div class="section-heading"><div><span class="eyebrow">01 / DỮ LIỆU TRỰC TIẾP</span><h2 id="live-title">Cảm biến</h2></div><span id="last-update" class="muted">Chưa có dữ liệu</span></div>
+      <div class="cards">
+        <article class="card"><span>Nhiệt độ NTC</span><strong><span id="ntc-cal">—</span><small>°C</small></strong><p>ADC thô: <span id="ntc-raw">—</span></p></article>
+        <article class="card"><span>Ánh sáng LDR</span><strong><span id="ldr-pct">—</span><small>%</small></strong><p>ADC thô: <span id="ldr-raw">—</span></p></article>
+        <article class="card"><span>Nhiệt độ DHT11</span><strong><span id="dht-temp">—</span><small>°C</small></strong><p>Cảm biến môi trường</p></article>
+        <article class="card"><span>Độ ẩm DHT11</span><strong><span id="dht-humi">—</span><small>%</small></strong><p>Chu kỳ: <span id="period-value">—</span> ms</p></article>
+      </div>
+      <div id="alarm" class="alarm" role="status">Chưa có dữ liệu cảnh báo</div>
+    </section>
+
+    <section class="panel" aria-labelledby="charts-title"><div class="section-heading"><div><span class="eyebrow">02 / XU HƯỚNG</span><h2 id="charts-title">Biểu đồ thời gian thực</h2></div><span class="muted">50 mẫu gần nhất</span></div>
+      <div class="charts"><div class="chart-box"><h3>Nhiệt độ NTC & DHT11 (°C)</h3><div class="chart-area"><canvas id="temperature-chart"></canvas></div></div><div class="chart-box"><h3>Ánh sáng LDR (%)</h3><div class="chart-area"><canvas id="light-chart"></canvas></div></div></div>
+    </section>
+
+    <div class="bottom-grid">
+      <section class="panel" aria-labelledby="config-title"><div class="section-heading"><div><span class="eyebrow">03 / ĐIỀU KHIỂN</span><h2 id="config-title">Hiệu chỉnh cảm biến</h2></div></div>
+        <form id="config-form"><div class="form-grid">
+          <label>Chu kỳ lấy mẫu (ms)<input name="period_ms" type="number" min="200" max="10000" step="1" value="1000" required></label>
+          <label>EMA Alpha (%)<input name="ema_alpha" type="number" min="1" max="100" step="1" value="30" required></label>
+          <label>NTC Gain<input name="ntc_gain" type="number" min="-327.68" max="327.67" step="0.01" value="1.00" required></label>
+          <label>NTC Offset (°C)<input name="ntc_offset" type="number" min="-327.68" max="327.67" step="0.01" value="0.00" required></label>
+          <label>LDR Gain<input name="ldr_gain" type="number" min="-327.68" max="327.67" step="0.01" value="1.00" required></label>
+          <label>LDR Offset<input name="ldr_offset" type="number" min="-327.68" max="327.67" step="0.01" value="0.00" required></label>
+          <label>Ngưỡng cảnh báo (°C)<input name="temp_thresh" type="number" min="-327.68" max="327.67" step="0.01" value="35.00" required></label>
+        </div><label class="checkbox"><input name="save_flash" type="checkbox"> Lưu cấu hình vào Flash STM32</label><button id="apply-button" type="submit" disabled>Áp dụng cấu hình</button><p id="config-result" class="muted" role="status">Kết nối MQTT để gửi cấu hình.</p></form>
+      </section>
+      <section class="panel" aria-labelledby="students-title"><div class="section-heading"><div><span class="eyebrow">04 / BLE</span><h2 id="students-title">Điểm danh sinh viên</h2></div><button id="export-students" class="secondary" type="button" disabled>Xuất CSV</button></div>
+        <div class="table-wrap"><table><thead><tr><th>MSSV</th><th>Họ tên</th><th>RSSI</th><th>Cập nhật</th></tr></thead><tbody id="student-body"><tr><td colspan="4" class="empty">Chưa nhận dữ liệu BLE</td></tr></tbody></table></div>
+      </section>
+    </div>
+  </main>
+  <footer>BLE–UART DAQ · <span id="topic-prefix">khtn/daq_giahuy</span></footer>
+</body>
+</html>
