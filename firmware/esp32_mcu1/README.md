@@ -12,19 +12,19 @@ cmd /c mklink /J "firmware\esp32_mcu1\esp32_ble_gateway\src\common" "<ROOT_PROJE
 ```
 *(Trên Linux/macOS dùng `mkdir -p firmware/esp32_mcu1/esp32_ble_gateway/src && ln -s ../../../../common firmware/esp32_mcu1/esp32_ble_gateway/src/common`).*
 
-## 2. Cấu hình Arduino IDE
-* **Board:** `NodeMCU-32S` *(hoặc `ESP32 Dev Module`)*
-* **Baud rate Serial Monitor & `Serial2`:** `115200 8N1`
+## 2. Cấu hình Arduino IDE & Thư viện
+* **Thư viện cần cài:** `NimBLE-Arduino` (`v2.6.x` — nhẹ, chạy quét nền non-blocking).
+* **Board:** `ESP32 Dev Module` *(để mở đầy đủ menu Partition Scheme; tương thích 100% chip ESP32-S / NodeMCU-32S)*.
+* **Partition Scheme:** `Huge APP (3MB No OTA/1MB SPIFFS)` *(khuyên dùng)*.
+* **Baud rate `Serial` & `Serial2`:** `115200 8N1`.
 * **Chân UART2 nối STM32:** `GPIO16` (RX2 ← STM32 `PA2`), `GPIO17` (TX2 → STM32 `PA3`), chung `GND`.
-* **Lưu ý tương thích Core 2.x / 3.x:** Dùng `String name = dev.getName().c_str();` và không gán giá trị trả về của `pBLEScan->start(1, false);`.
 
-## 3. Luồng hoạt động thực tế (Giai đoạn 1 — Đã PASS)
-1. Bật **BLE Active Scan** (`setActiveScan(true)`) để nhận `Local Name` trong gói *Scan Response* của iOS (app **LightBlue**).
-2. Lọc thiết bị có tiền tố `"SV:"` (VD `SV:23207064:BuiGiaHuy`), bỏ `"SV:"` lấy payload `"23207064:BuiGiaHuy"`.
-3. Chống gửi trùng liên tục bằng chu kỳ tối thiểu `SEND_INTERVAL_MS = 2000 ms`.
-4. Đóng gói frame `PROTO_MSG_STUDENT_DATA` bằng `proto_encode(...)` và gửi sang STM32 qua `Serial2.write(...)`.
-5. Đọc phản hồi từ `Serial2` qua `proto_parser_feed(...)` để in log `STM32 ACK` / `STM32 NACK`:
-   ```text
-   [ESP32 TX] SEQ=1 | DATA=23207064:BuiGiaHuy
-   [ESP32 RX] STM32 ACK | ACK_SEQ=1
-   ```
+## 3. Luồng hoạt động hiện tại (NimBLE + UART2 Protocol v2)
+1. Bật **NimBLE Active Scan nền liên tục** (`pBLEScan->start(0, false)`, `setMaxResults(0)` không tích trữ RAM) để nhận `Local Name` trong gói *Scan Response* của iOS (app **LightBlue**).
+2. Trong callback `MyScanCallbacks::onResult()` (Core 0): lọc tiền tố `"SV:"` với chu kỳ tối thiểu `SEND_INTERVAL_MS = 2000 ms`, lưu chuỗi payload và `RSSI` vào vùng đệm rồi bật cờ `ble_data_ready = true` (tránh gọi UART trực tiếp trong callback BLE).
+3. Trong `loop()` (Core 1):
+   * Khi `ble_data_ready == true`: đóng gói `PROTO_MSG_STUDENT_DATA` bằng `proto_encode(...)`, gửi sang STM32 qua `Serial2.write(...)` và in log kèm `RSSI`.
+   * Liên tục gọi `process_stm32_rx()` nạp byte từ `Serial2` vào `proto_parser_feed(...)` để giải mã `PROTO_MSG_ACK`, `PROTO_MSG_NACK` và `PROTO_MSG_SENSOR_DATA` từ STM32.
+
+## 4. Nâng cấp tiếp theo (Giai đoạn 2 — Mức 2)
+* Đính kèm `RSSI` vào payload `STUDENT_DATA` gửi sang STM32 theo định dạng `<MSSV>:<Name>:<RSSI>` để App PC hiển thị trực tiếp cường độ sóng BLE.

@@ -1,21 +1,24 @@
-# MQTT Logger và Mock ESP32
+# Ứng dụng phía PC (`pc_console/`)
 
-Hai script này dùng cho phần Web Dashboard trong Giai đoạn 2. Cài `paho-mqtt` trong môi trường ảo:
+## 1. Hướng triển khai chính (Giai đoạn 2 — Mức 2: App PC qua UART CH340)
+* **`uart_pc_app.py`** *(đang phát triển)*: Ứng dụng Desktop GUI viết bằng Python (`tkinter` + `pyserial` + `sqlite3`) kết nối trực tiếp cổng `COM` của mạch USB-TTL CH340 (`115200 8N1`, chạy offline 100%):
+  * Hiển thị Live Cards & đồ thị thời gian thực cho 3 cảm biến (`NTC`, `LDR`, `DHT11`) + cảnh báo 3 bit `alarm`.
+  * Hiển thị bảng điểm danh BLE (`MSSV | Họ tên | RSSI | Thời gian`).
+  * Form hiệu chỉnh tham số cảm biến gửi lệnh `GET` / `SET ...` / `RESET` xuống `USART1` của STM32 (kèm tùy chọn lưu Flash nội).
+  * Tự động lưu lịch sử vào `daq_history.db` (SQLite) và xuất file `.csv`.
+
+*(Xem đặc tả lệnh `USART1` tại `docs/phase2_team_plan.md`).*
+
+---
+
+## 2. Script tham khảo từ hướng MQTT trước đó (đang có sẵn trong thư mục)
+Hai script bên dưới được giữ lại để tham khảo / tái sử dụng phần lưu SQLite (`daq_history.db`) và xuất CSV:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r pc_console/requirements.txt
+python -m venv .venv
+.venv/Scripts/python -m pip install -r pc_console/requirements.txt
+.venv/Scripts/python pc_console/mock_esp32_pub.py
+.venv/Scripts/python pc_console/mqtt_db_logger.py listen
+.venv/Scripts/python pc_console/mqtt_db_logger.py export sensor sensor.csv
+.venv/Scripts/python pc_console/mqtt_db_logger.py export student students.csv
 ```
-
-Chạy từ thư mục gốc repository:
-
-```bash
-.venv/bin/python pc_console/mock_esp32_pub.py
-.venv/bin/python pc_console/mqtt_db_logger.py listen
-.venv/bin/python pc_console/mqtt_db_logger.py export sensor sensor.csv
-.venv/bin/python pc_console/mqtt_db_logger.py export student students.csv
-```
-
-Mock phát JSON cảm biến mỗi giây, phát sinh viên mỗi 5 mẫu và trả `config/ack` khi Web gửi `config/set`. Logger lưu `sensor` và `student` vào `pc_console/daq_history.db` bằng SQLite.
-
-Mặc định dùng broker `broker.emqx.io:1883` và prefix `khtn/daq_giahuy` theo `docs/mqtt_api_spec.md`. Có thể đổi với `--host`, `--port`, `--prefix`; logger đổi file bằng `--db` (đặt trước `listen`/`export`). Dừng bằng Ctrl+C.

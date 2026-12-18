@@ -1,89 +1,81 @@
-# Kế hoạch Giai đoạn 2 & Phân chia công việc song song (Nhóm 3 thành viên)
+# Kế hoạch Giai đoạn 2 — Mức 2 (2 MCU + Cảm biến + Flash + App PC qua UART)
 
-Mục tiêu Giai đoạn 2: Giữ nguyên toàn bộ luồng Giai đoạn 1 (`BLE Adv → ESP32 ↔ STM32 → PC Console`) và mở rộng thành hệ thống **Thu nhận đa cảm biến (NTC, LDR, DHT11) + Lưu cấu hình trên Flash nội STM32 + Giám sát & Hiệu chỉnh tham số 2 chiều qua MQTT Web Dashboard + Database SQLite/CSV**.
+Nhóm thống nhất chuyển Giai đoạn 2 sang kiến trúc **DAQ Offline 100% qua USB-TTL CH340** (`iPhone BLE → ESP32-S ↔ STM32F103 ↔ App PC GUI`) để đảm bảo độ ổn định tuyệt đối khi demo bảo vệ (không phụ thuộc Wi-Fi 2.4 GHz / Hotspot hay MQTT Broker).
+
+*(Thư mục `web_dashboard/` và `docs/mqtt_api_spec.md` của hướng MQTT trước đó được giữ lại làm tài liệu tham khảo và tái sử dụng phần SQLite/CSV).*
 
 ---
 
-## 1. Quy tắc làm song song không xung đột (Git Workflow)
+## 1. Luồng hệ thống Mức 2
 
-1. Đảm bảo mốc Giai đoạn 1 và 2 tài liệu hợp đồng (`docs/protocol_spec.md`, `docs/mqtt_api_spec.md`) đã được commit lên nhánh **`main`** (gắn tag `v1.0-mvp`).
-2. Mỗi thành viên tạo **1 nhánh riêng** từ `main` và chỉ sửa trong phạm vi thư mục phụ trách:
+```text
+[iPhone: LightBlue] ──(BLE Adv)──► [MCU1: ESP32-S]
+                                    (NimBLE + RSSI)
+                                          │ ▲
+                           UART2 (Proto)  │ │ (ACK/NACK + SENSOR_DATA)
+                                          ▼ │
+[NTC PA0 + LDR PA1 + DHT11 PB0] ──► [MCU2: STM32F103C8T6] ◄──► [Flash nội 0x0800F800]
+                                      (RingBuf + Ngắt)
+                                          │ ▲
+                            UART1 (CH340) │ │ (Log cấu trúc ↑ | Lệnh GET/SET/RESET ↓)
+                                          ▼ │
+                                 [App PC GUI (Python)]
+                          (Live Cards + Đồ thị + Form hiệu chỉnh + SQLite/CSV)
+```
 
-| Thành viên | Nhánh Git | Thư mục phụ trách chính |
+---
+
+## 2. Hợp đồng giao tiếp `STM32 ↔ App PC` qua `USART1` (CH340, `115200 8N1`)
+
+### A. Chiều lên (`STM32 → PC`) — Đã cài sẵn trong `Core/Src/main.c`
+Giữ định dạng văn bản có cấu trúc để **vừa xem trực tiếp bằng Serial Terminal thuần, vừa parse dễ bằng Python**:
+* `[CFG] FLASH period=... ntc=.../... ldr=.../... alpha=... thresh=...` *(hoặc `DEFAULT` / `SET` / `SET+SAVED` / `CUR` / `INVALID`)*
+* `[STUDENT] SEQ=<seq> | DATA=<MSSV>:<Name>:<RSSI>` *(bước nâng cấp thêm `:<RSSI>` từ ESP32)*
+* `[SENSOR] NTC raw=<u16> T=<xx.xx>C | LDR raw=<u16> L=<xx.x>% | DHT T=<xx.x>C H=<xx.x>% | alarm=0x<XX>`
+
+### B. Chiều xuống (`App PC → STM32`) — Cần bổ sung trên `USART1 RX` (`PA10`)
+Mỗi lệnh kết thúc bằng `\n` (`\r\n` đều chấp nhận):
+
+| Lệnh gửi từ PC | Tác dụng trên STM32 | Phản hồi STM32 gửi lại `USART1` |
 | :--- | :--- | :--- |
-| **Thành viên 1** | `feat/stm32-sensor-flash` | `common/protocol/`, `tests/`, `firmware/stm32_mcu2/` |
-| **Thành viên 2** | `feat/esp32-mqtt-gateway` | `firmware/esp32_mcu1/` |
-| **Thành viên 3** | `feat/web-dashboard` | `web_dashboard/`, `pc_console/` |
-
-> **Lưu ý khi TV1 hoàn thành mở rộng `common/protocol/`:** TV1 merge sớm phần `common/protocol/` (đã PASS unit test `python scripts/run_tb.py`) vào `main` trước để TV2 kéo về (`git rebase main` hoặc `git merge main`) dùng chung đúng bộ struct & hàm đóng gói mới.
+| `GET\n` | Hỏi cấu hình đang áp dụng (dùng lúc App PC vừa mở cổng COM) | `[CFG] CUR period=... ntc=.../... ldr=.../... alpha=... thresh=...` |
+| `SET <period> <ntc_g> <ntc_o> <ldr_g> <ldr_o> <alpha> <thresh> <save>\n` | Cập nhật `g_cfg` (fixed-point `x100` như `protocol_spec.md`), kiểm tra `cfg_is_valid()`, ghi Flash nếu `save == 1` | `[CFG] SET+SAVED ...` / `[CFG] SET ...` / `[CFG] INVALID` / `[CFG] FLASH WRITE FAIL` |
+| `RESET\n` | Khôi phục `CFG_DEFAULT` và ghi lại vào Flash | `[CFG] SET+SAVED ...` |
 
 ---
 
-## 2. Phân rã nhiệm vụ chi tiết cho từng thành viên
+## 3. Hiện trạng & Phân chia các việc còn lại cho 3 thành viên
 
-### Thành viên 1 — STM32F103C8T6: Cảm biến + Hiệu chuẩn + Flash nội + `common/protocol` v2
-* **Công việc 1 — Mở rộng `common/protocol/` & Unit Test (ưu tiên làm đầu tiên):**
-  * Thêm `PROTO_MSG_SENSOR_CONFIG = 0x04` vào `protocol.h`.
-  * Định nghĩa 2 struct `proto_sensor_data_t` (13B) và `proto_sensor_config_t` (14B) + hàm `proto_pack_*` / `proto_unpack_*` (Little-Endian) đúng theo `docs/protocol_spec.md`.
-  * Thêm test case vào `tests/common/tb_protocol.c` và chạy `python scripts/run_tb.py` PASS 100%.
-* **Công việc 2 — Cấu hình `.ioc` & Viết `sensor_driver.h/.c`:**
-  * Bật `ADC1` cho **`PA0` (NTC)** và **`PA1` (Quang trở LDR)**.
-  * Bật `TIM2` (Prescaler `71` tại 72 MHz → 1 tick = `1 µs`) + **`PB0`** đọc **DHT11** (chu kỳ đọc ≥ 2000 ms).
-  * Cài công thức hiệu chuẩn tuyến tính $y_{\text{cal}} = a \cdot y_{\text{raw}} + b$, bộ lọc làm mượt **EMA**:
-    $$y_{\text{filt}}[n] = \frac{\alpha \cdot y_{\text{cal}}[n] + (100 - \alpha) \cdot y_{\text{filt}}[n-1]}{100}$$
-    và kiểm tra ngưỡng cảnh báo nhiệt `temp_thresh_x100` (vượt ngưỡng thì nháy LED `PC13` nhanh).
-* **Công việc 3 — Lưu/đọc cấu hình trên Flash nội (`flash_storage.h/.c`):**
-  * Lưu struct `flash_config_record_t` gồm `{ uint32_t magic; proto_sensor_config_t cfg; uint8_t crc8; uint8_t pad[3]; }`.
-  * **3 nguyên tắc sống còn bảo vệ Flash STM32F103 clone:**
-    1. Chỉnh `STM32F103C8TX_FLASH.ld`: giảm `FLASH LENGTH` từ `64K` xuống **`62K`**, dành riêng vùng **`0x0800F800 .. 0x0800FFFF` (2 KB)** cho dữ liệu cấu hình *(vì chip clone `0x10010414` có thể có kích thước page Flash = **2 KB** thay vì 1 KB của ST chính hãng!)*.
-    2. Chỉ ghi Flash khi nhận gói `PROTO_MSG_SENSOR_CONFIG` có `save_flash == 1` *(tuyệt đối **không** ghi định kỳ mỗi giây để tránh mòn tuổi thọ Flash ~10,000 chu kỳ xóa)*.
-    3. Khi khởi động chip (`boot`), đọc Flash → kiểm tra `magic == 0xA55A1234` và `crc8` khớp mới nạp; nếu sai/trống thì dùng cấu hình mặc định.
-* **Công việc 4 — Tích hợp `main.c`:**
-  * Định kỳ mỗi `cfg.period_ms` (non-blocking bằng `HAL_GetTick()`): đọc cảm biến → đóng gói `PROTO_MSG_SENSOR_DATA` đẩy sang ESP32 qua `uart2_send_bytes()` và in tóm tắt ra PC Console `USART1`.
-  * Khi nhận `PROTO_MSG_SENSOR_CONFIG` từ `uart2_read_byte()`: kiểm tra miền giá trị hợp lệ → cập nhật cấu hình → ghi Flash (nếu `save_flash == 1`) → trả `PROTO_MSG_ACK` về ESP32 & in log ra `USART1`.
-* **Cách tự test độc lập:** Nối CH340 vào `USART1` kiểm tra đọc NTC/LDR/DHT11; thử rút nguồn cắm lại kiểm tra Flash giữ cấu hình; viết script test ngắn gửi khung `SENSOR_CONFIG` thử vào `USART2`.
+### Đã hoàn thành & đã merge vào `main` (`d032b9e`)
+- [x] `common/` v2 (`ring_buffer`, `protocol` v2, `sensor_calc`, `flash_storage`) + **4/4 Unit Test PASS**.
+- [x] STM32 đọc NTC (`PA0`), LDR (`PA1`), DHT11 (`PB0` + `TIM2`), tính hiệu chuẩn/EMA, lưu Flash `0x0800F800` (linker `62K`).
+- [x] ESP32-S đã chuyển sang `NimBLE` non-blocking, gỡ bỏ Wi-Fi/MQTT, sẵn sàng nhận `ACK`/`NACK`/`SENSOR_DATA`.
 
----
+### Việc còn lại (tách nhánh mới từ `main` để làm song song)
 
-### Thành viên 2 — ESP32-S Gateway: NimBLE + Wi-Fi + MQTT + UART2 Bridge
-* **Công việc 1 — Chuẩn bị môi trường chạy song song BLE + Wi-Fi trên ESP32-S:**
-  * Trong Arduino IDE: chọn `Tools → Partition Scheme → Huge APP (3MB No OTA/1MB SPIFFS)`.
-  * Cài 3 thư viện qua Library Manager: **`NimBLE-Arduino`**, **`PubSubClient`**, **`ArduinoJson`**.
-* **Công việc 2 — Chuyển BLE Scan sang `NimBLE-Arduino`:**
-  * Giữ nguyên lọc tiền tố `"SV:"` (Active Scan), lấy thêm **`RSSI`** (`dev->getRSSI()`).
-  * Khi quét thấy sinh viên: gửi `PROTO_MSG_STUDENT_DATA` sang STM32 (giữ Giai đoạn 1) **và** publish JSON lên `khtn/daq_giahuy/student`.
-* **Công việc 3 — Kết nối Wi-Fi + MQTT 2 chiều (`docs/mqtt_api_spec.md`):**
-  * Tự kết nối lại (auto-reconnect non-blocking) khi mất Wi-Fi hoặc mất kết nối MQTT Broker.
-  * **Luồng UART2 → MQTT:** Đọc `Serial2` qua `proto_parser_feed()`:
-    * Gặp `PROTO_MSG_SENSOR_DATA` → unpack struct → đóng JSON publish lên `khtn/daq_giahuy/sensor`.
-    * Gặp `PROTO_MSG_ACK` / `PROTO_MSG_NACK` (tương ứng gói cấu hình vừa gửi) → publish JSON lên `khtn/daq_giahuy/config/ack`.
-  * **Luồng MQTT → UART2:** Subscribe `khtn/daq_giahuy/config/set`:
-    * Parse JSON bằng `ArduinoJson` → nhân `100` các tham số gain/offset/threshold → đóng gói `PROTO_MSG_SENSOR_CONFIG` gửi xuống `Serial2`.
-    * Bổ sung **Timeout 300ms & Retry tối đa 3 lần** nếu chưa thấy STM32 trả `ACK`; quá 3 lần thì publish `status: "TIMEOUT"` lên `config/ack`.
-* **Cách tự test độc lập:** Dùng phần mềm **MQTTX** trên PC gửi JSON vào `khtn/daq_giahuy/config/set`, kiểm tra log hex frame và `ACK/TIMEOUT` trên Serial Monitor `COM17`.
+#### Thành viên 1 — STM32 (`nhánh: feat/stm32-uart1-cmd`)
+1. Bật **`USART1 global interrupt`** trong `.ioc`, thêm driver nhận `USART1` (tái sử dụng `ring_buffer_t` cho `usart1_rx_rb` tương tự `uart2_driver.c`).
+2. Trong `main.c`: gom từng byte `usart1_rx_rb` tới ký tự `\n` → viết hàm `handle_pc_command(const char *line)` xử lý 3 lệnh `GET`, `SET ...`, `RESET` (tận dụng lại `cfg_is_valid()`, `flash_storage_save()`, `print_cfg()`).
+3. Test trực tiếp bằng Serial Terminal (gõ tay `GET`, `SET 500 100 0 100 0 30 3500 1`, rút nguồn cắm lại kiểm tra `[CFG] FLASH ...`).
+
+#### Thành viên 2 — ESP32-S & Tích hợp phần cứng (`nhánh: feat/esp32-rssi-integration`)
+1. Build + nạp bản `main` hiện tại lên cả STM32 (bằng OpenOCD CLI) và ESP32-S (Arduino IDE) để kiểm chứng phần cứng thật (đọc NTC/LDR/DHT11 + ghi Flash trên chip clone).
+2. Trong `esp32_ble_gateway.ino`: đính kèm `RSSI` vào chuỗi gửi sang STM32 theo định dạng `<MSSV>:<Name>:<RSSI>` (VD `"23207064:BuiGiaHuy:-58"`).
+3. Phối hợp test toàn luồng `iPhone → ESP32 ↔ STM32 ↔ App PC`.
+
+#### Thành viên 3 — App PC GUI qua UART (`nhánh: feat/pc-uart-app`)
+1. Xây dựng `pc_console/uart_pc_app.py` dùng Python (`tkinter` + `pyserial` + `sqlite3`, cập nhật `pc_console/requirements.txt` thêm `pyserial`).
+2. Các khối chức năng trên giao diện:
+   * **Kết nối COM:** Tự quét cổng COM (`serial.tools.list_ports`), chọn `115200`, nút Kết nối/Ngắt (vừa kết nối tự gửi `GET\n`).
+   * **Live Cards & Cảnh báo:** Hiển thị NTC (Raw & °C), LDR (Raw & %), DHT11 (°C & %), cảnh báo đủ 3 bit `alarm` (bit0: NTC quá nhiệt, bit1: lỗi DHT11, bit2: NTC hở/chập).
+   * **Đồ thị Real-time:** Vẽ đồ thị trượt 50 mẫu gần nhất (NTC vs DHT11 và LDR %).
+   * **Bảng Điểm danh BLE + Lưu trữ:** Bảng `MSSV | Họ tên | RSSI (dBm) | Thời gian`, tự lưu vào `pc_console/daq_history.db` (tái sử dụng schema SQLite từ `mqtt_db_logger.py`) + nút **Xuất CSV**.
+   * **Form Hiệu chỉnh tham số:** Các ô nhập + checkbox `Lưu Flash STM32` + nút **Áp dụng** (`SET ...`) & **Mặc định** (`RESET`), kèm hộp **Console Log thô** để quan sát trực tiếp dòng UART gốc.
 
 ---
 
-### Thành viên 3 — Web Dashboard (`web_dashboard/`) + Database Logger (`pc_console/`)
-* **Công việc 1 — Web Dashboard (`web_dashboard/index.html`, `style.css`, `app.js`):**
-  * Nhúng `mqtt.js` và `Chart.js` qua CDN — chạy trực tiếp trên trình duyệt **Safari iPhone, Chrome Android, Laptop** không cần cài App/XAMPP.
-  * **Khu vực 1 — Thẻ hiển thị trực tiếp (Live Cards):** Nhiệt độ NTC (Raw & Calibrated), Ánh sáng LDR (%), Nhiệt độ & Độ ẩm DHT11, đèn trạng thái cảnh báo `ALARM`, trạng thái kết nối MQTT Broker.
-  * **Khu vực 2 — Biểu đồ thời gian thực (Real-time Charts):** Đồ thị đường trượt (giữ 50 mẫu gần nhất) cho NTC, LDR và DHT11.
-  * **Khu vực 3 — Form Hiệu chỉnh tham số cảm biến:** Các ô nhập `Sample Period (ms)`, `NTC Gain / Offset`, `LDR Gain / Offset`, `EMA Alpha (%)`, `Ngưỡng cảnh báo (°C)`, checkbox `Lưu vào Flash STM32`, nút **Áp dụng** → publish JSON lên `config/set` và hiển thị thông báo kết quả từ `config/ack`.
-  * **Khu vực 4 — Bảng điểm danh BLE:** Hiển thị `MSSV | Họ tên | RSSI (dBm) | Thời gian cập nhật` từ topic `student` + nút xuất CSV nhanh.
-* **Công việc 2 — Database Logger (`pc_console/mqtt_db_logger.py`):**
-  * Script Python dùng `paho-mqtt` + `sqlite3` (có sẵn trong Python) subscribe `.../sensor` và `.../student`, tự động lưu vào file `daq_history.db` (SQLite) kèm lệnh xuất lịch sử ra `.csv`.
-* **Công việc 3 — Script giả lập test độc lập (`pc_console/mock_esp32_pub.py`):**
-  * Script Python ngắn bắn JSON mẫu lên `.../sensor` và `.../student` mỗi 1 giây, đồng thời lắng nghe `.../config/set` và tự trả `.../config/ack` để test mượt 100% giao diện Web & Database trước khi ghép phần cứng.
-
----
-
-## 3. Lộ trình tích hợp (Integration Milestones)
-
-1. **Mốc 1 (Ngày 1–2):** TV1 chốt & merge `common/protocol/` v2 (Unit Test PASS). TV2 test xong `NimBLE + Wi-Fi + MQTT` chạy song song không crash. TV3 chạy xong Web + Đồ thị + SQLite với `mock_esp32_pub.py`.
-2. **Mốc 2 (Ngày 3–4):** Ghép **TV2 + TV3** (ESP32 kết nối thật với Web qua MQTT Broker). TV1 hoàn thành đọc 3 cảm biến + lưu/đọc Flash nội trên STM32 (test riêng qua `COM18`).
-3. **Mốc 3 (Ngày 5):** Ghép **TV1 + TV2 + TV3** toàn hệ thống, test kịch bản demo bảo vệ:
-   * Che quang trở / chạm tay NTC → đồ thị trên Web (iPhone + Laptop) nhảy tức thời.
-   * Nhập `ntc_offset = +2.0`, `period_ms = 500`, tích `Save to Flash` trên Web → nhận `ACK` xanh → giá trị & tốc độ đồ thị đổi ngay.
-   * **Rút điện STM32 cắm lại** → cấu hình mới vẫn giữ nguyên nhờ Flash nội!
-   * Bật LightBlue trên iPhone → bảng điểm danh BLE vẫn hoạt động song song bình thường và PC Console `COM18` vẫn hiện đầy đủ log.
+## 4. Kịch bản kiểm thử Demo bảo vệ
+1. Mở App PC chọn `COM` của CH340 → bấm **Kết nối** → Form tự đồng bộ thông số đang lưu trên STM32 qua lệnh `GET`.
+2. Bật LightBlue trên iPhone (`SV:23207064:BuiGiaHuy`) → bảng sinh viên trên App PC nhảy tên + `RSSI` (đưa iPhone gần/xa thấy `RSSI` thay đổi).
+3. Che quang trở LDR / chạm tay vào NTC → đồ thị trên App PC phản ứng tức thời; hạ ngưỡng nhiệt thấp hơn nhiệt phòng → LED `PC13` trên STM32 nháy nhanh 100ms và App PC báo đỏ.
+4. Sửa `period_ms = 500`, `ntc_offset = -1.5`, tích `Lưu Flash` → bấm **Áp dụng** → STM32 phản hồi `[CFG] SET+SAVED ...`. **Rút nguồn STM32 cắm lại** → cấu hình mới vẫn giữ nguyên!
