@@ -34,6 +34,28 @@ TESTS = {
 			"common/protocol"
 		],
 	},
+	"flash_storage":{
+	"sources": [
+		"common/protocol/crc8.c",
+		"common/protocol/protocol.c",
+		"common/storage/flash_storage.c",
+		"tests/common/tb_flash_storage.c"
+		],
+		"includes":[
+			"common/protocol",
+			"common/storage"
+		],
+	},
+	"sensor_calc":{
+	"sources": [
+		"common/sensor/sensor_calc.c",
+		"tests/common/tb_sensor_calc.c"
+		],
+		"includes":[
+			"common/sensor"
+		],
+		"libs": ["-lm"],
+	},
 	# Sau này viết xong protocol chỉ cần thêm 1 mục protocol vào đây
 }
 
@@ -57,6 +79,7 @@ def run_one_test(compiler: str, name: str, cfg: dict) -> bool:
 	for src in cfg["sources"]:
 		cmd.append(str(ROOT_DIR / src))
 	cmd.extend(["-o", str(out_bin)])
+	cmd.extend(cfg.get("libs", [])) # Thư viện link thêm (VD: -lm cho logf)
 
 	print(f"\n=== [{name}] Compiling... ===")
 	if subprocess.run(cmd).returncode != 0:
@@ -78,14 +101,14 @@ def main() ->int:
 	args = parser.parse_args()
 
 	if args.clean:
-		shutil.rmtree(BUID_DIR, ignore_errors=True)
+		shutil.rmtree(BUILD_DIR, ignore_errors=True)
 		print("Cleaned tests/build")
 		return 0
 
 	selected = args.targets if args.targets else list(TESTS.keys())
 	for name in selected:
 		if name not in TESTS:
-			print(f"[ERROR] Không có test '{name}'. Các test hiện có: {list(TESTS.key())}")
+			print(f"[ERROR] Không có test '{name}'. Các test hiện có: {list(TESTS.keys())}")
 			return 1
 
 	compiler = find_compiler()

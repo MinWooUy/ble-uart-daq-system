@@ -1,0 +1,67 @@
+flowchart TB
+    subgraph ESP["⚙️ MCU1: esp32_ble_gateway.ino"]
+        direction TB
+        CB["📡 MyAdvertisedDeviceCallbacks::onResult<br/>lọc tên bắt đầu SV:<br/>chống gửi trùng SEND_INTERVAL_MS = 2000"]
+        SSF["📤 send_student_frame<br/>seq = ++tx_seq, type = STUDENT_DATA"]
+        ELOOP["🔄 loop: pBLEScan->start 1 s<br/>rồi process_stm32_rx"]
+        PRX["📥 process_stm32_rx<br/>in ACK_SEQ / NACK CODE ra Serial"]
+        CB --> SSF
+        ELOOP --> PRX
+    end
+
+    subgraph STM["⚙️ MCU2: mcu2_ble_fw"]
+        direction TB
+        IRQ["⚡ USART2_IRQHandler<br/>gọi uart2_irq_handler"]
+        RXRB[("💾 rx_rb 128 B")]
+        TXRB[("💾 tx_rb 128 B")]
+        DRV["🔌 uart2_driver<br/>uart2_read_byte / uart2_send_bytes"]
+        MLOOP["🔄 main loop<br/>rút byte, feed parser"]
+        DISPATCH{"✓ kết quả parse"}
+        ACK["📤 send_ack seq"]
+        NACK["📤 send_nack seq, err_code"]
+        LOG["📝 pc_console_print<br/>HAL_UART_Transmit USART1"]
+        TICK["💡 mỗi 2000 ms toggle PC13<br/>ENABLE_LOOPBACK_TEST = 0"]
+
+        IRQ -- "RXNE: rb_push" --> RXRB
+        TXRB -- "TXE: rb_pop, rỗng thì tắt TXE" --> IRQ
+        RXRB --> DRV
+        DRV --> TXRB
+        DRV --> MLOOP
+        MLOOP --> DISPATCH
+        DISPATCH -- "OK + STUDENT_DATA" --> LOG
+        DISPATCH -- "OK + STUDENT_DATA" --> ACK
+        DISPATCH -- "ERR_LEN / ERR_CRC / ERR_EOF" --> NACK
+        DISPATCH -- "ERR_*" --> LOG
+        ACK --> DRV
+        NACK --> DRV
+        MLOOP --> TICK
+    end
+
+    subgraph COMMON["📦 common/ - C99, extern C"]
+        direction LR
+        PROTO["protocol<br/>proto_encode<br/>proto_parser_init / proto_parser_feed"]
+        CRC["crc8<br/>crc8_compute, poly 0x07"]
+        RB["ring_buffer<br/>SPSC lock-free<br/>rb_push / rb_pop / rb_available"]
+        PROTO --> CRC
+    end
+
+    SSF -. "dùng" .-> PROTO
+    PRX -. "dùng" .-> PROTO
+    MLOOP -. "dùng" .-> PROTO
+    ACK -. "dùng" .-> PROTO
+    DRV -. "dùng" .-> RB
+
+    SSF == "UART2 frame" ==> IRQ
+    IRQ == "UART2 ACK / NACK" ==> PRX
+
+    classDef isr fill:#FFB6C1,stroke:#DC143C,stroke-width:2px,color:black
+    classDef logic fill:#87CEEB,stroke:#333,stroke-width:2px,color:darkblue
+    classDef buf fill:#E6E6FA,stroke:#333,stroke-width:2px,color:darkblue
+    classDef lib fill:#90EE90,stroke:#333,stroke-width:2px,color:darkgreen
+    classDef decision fill:#FFD700,stroke:#333,stroke-width:2px,color:black
+
+    class IRQ isr
+    class CB,SSF,ELOOP,PRX,DRV,MLOOP,ACK,NACK,LOG,TICK logic
+    class RXRB,TXRB buf
+    class PROTO,CRC,RB lib
+    class DISPATCH decision
