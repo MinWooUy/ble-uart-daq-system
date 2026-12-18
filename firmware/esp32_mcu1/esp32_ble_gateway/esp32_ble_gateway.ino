@@ -49,6 +49,7 @@ class MyScanCallbacks : public NimBLEScanCallbacks {
       strncpy(ble_payload_buf, payload.c_str(), PROTO_MAX_PAYLOAD);
       ble_payload_buf[PROTO_MAX_PAYLOAD] = '\0';
       ble_last_rssi = dev->getRSSI();
+      snprintf(ble_payload_buf, sizeof(ble_payload_buf), "%s:%d", payload.c_str(), ble_last_rssi);
       ble_data_ready = true;
     }
   }
