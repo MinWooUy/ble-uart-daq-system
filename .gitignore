@@ -29,6 +29,7 @@ build/
 *.ino.elf
 *.ino.bin
 firmware/esp32_mcu1/esp32_ble_gateway/src/
+firmware/esp32_mcu1/esp32_ble_gateway/wifi_secrets.h
 
 # C/C++ Unit Tests (PC)
 tests/build/
