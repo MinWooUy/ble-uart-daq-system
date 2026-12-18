@@ -217,6 +217,62 @@ static void test_sensor_config_over_frame(void) {
     assert(r.period_ms == 500 && r.ntc_offset_x100 == 200 && r.temp_thresh_x100 == 3500 && r.save_flash == 1);
 }
 
+/*Test SENSOR_DESC: 1 + N x 11 byte, đúng vị trí trường, chặn N = 0 / N > MAX / sai độ dài */
+static void test_sensor_desc_pack(void) {
+    proto_chan_desc_t d[2] = {
+        {.ch_id = 1, .driver = PROTO_DRV_ANALOG, .pin = PROTO_PIN(0, 0), .quantity = PROTO_QTY_TEMP_C, .scale_exp = -2, .name = "NTC"},
+        {.ch_id = 3, .driver = PROTO_DRV_DHT11, .pin = PROTO_PIN(1, 0), .quantity = PROTO_QTY_HUMI_PCT, .scale_exp = -1, .name = "DHT_H"}
+    };
+    uint8_t buf[PROTO_MAX_PAYLOAD];
+    uint8_t len = proto_pack_sensor_desc(d, 2, buf);
+    assert(len == 1U + 2U * PROTO_CHAN_DESC_SIZE);
+    assert(buf[0] == 2 && buf[1] == 1 && buf[2] == PROTO_DRV_ANALOG && buf[3] == 0x00);
+    assert(buf[5] == 0xFE);                        /* scale_exp -2 */
+    assert(buf[6] == 'N' && buf[9] == 0);          /* tên đệm 0 */
+    assert(buf[12] == 3 && buf[14] == 0x10);       /* kênh 2: PB0 */
+
+    proto_chan_desc_t r[PROTO_MAX_CHANNELS];
+    uint8_t n = 0;
+    assert(proto_unpack_sensor_desc(buf, len, r, &n) && n == 2);
+    assert(r[0].scale_exp == -2 && r[1].quantity == PROTO_QTY_HUMI_PCT);
+    assert(memcmp(r[1].name, "DHT_H", 5) == 0);
+
+    assert(!proto_unpack_sensor_desc(buf, (uint8_t)(len - 1U), r, &n));
+    assert(proto_pack_sensor_desc(d, 0, buf) == 0);
+    assert(proto_pack_sensor_desc(d, PROTO_MAX_CHANNELS + 1U, buf) == 0);
+    buf[0] = PROTO_MAX_CHANNELS + 1U;
+    assert(!proto_unpack_sensor_desc(buf, len, r, &n));
+}
+
+/*Test SENSOR_DATA_V2 đi trọn vòng frame: giữ ID, status, số âm */
+static void test_sensor_values_over_frame(void) {
+    proto_chan_value_t v[3] = {{1, 0, 3341}, {3, 1, -50}, {4, 0, 690}};
+    proto_frame_t tx = {0};
+    tx.seq = 30;
+    tx.type = PROTO_MSG_SENSOR_DATA_V2;
+    tx.len = proto_pack_sensor_values(v, 3, tx.payload);
+    assert(tx.len == 1U + 3U * PROTO_CHAN_VALUE_SIZE);
+    assert(tx.payload[3] == 0x0D && tx.payload[4] == 0x0D); /* 3341 = 0x0D0D LE */
+
+    uint8_t raw[PROTO_MAX_FRAME_SIZE];
+    uint16_t raw_len = proto_encode(&tx, raw, sizeof(raw));
+    proto_parser_t parser;
+    proto_frame_t rx = {0};
+    proto_parser_init(&parser);
+    proto_parse_result_t res = PROTO_PARSE_INCOMPLETE;
+    for (uint16_t i = 0; i < raw_len; i++) {
+        res = proto_parser_feed(&parser, raw[i], &rx);
+    }
+    assert(res == PROTO_PARSE_OK && rx.type == PROTO_MSG_SENSOR_DATA_V2);
+
+    proto_chan_value_t r[PROTO_MAX_CHANNELS];
+    uint8_t n = 0;
+    assert(proto_unpack_sensor_values(rx.payload, rx.len, r, &n) && n == 3);
+    assert(r[0].ch_id == 1 && r[0].value == 3341);
+    assert(r[1].status == 1 && r[1].value == -50);
+    assert(r[2].ch_id == 4 && r[2].value == 690);
+}
+
 int main(void){
 	test_crc8();
     test_encode_decode();
@@ -227,7 +283,9 @@ int main(void){
     test_sensor_data_pack();
     test_sensor_config_pack();
     test_sensor_config_over_frame();
+    test_sensor_desc_pack();
+    test_sensor_values_over_frame();
 
-    printf("tb_protocol: ALL 9 TESTS PASS\n");
+    printf("tb_protocol: ALL 11 TESTS PASS\n");
     return 0;
 }

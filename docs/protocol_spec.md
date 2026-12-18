@@ -45,6 +45,23 @@ Byte:  | 0xAA | 0x55 | SEQ | TYPE | LEN |   PAYLOAD    | CRC8  | 0x5A |
 | `0x03` | `PROTO_MSG_CMD_CONTROL` | ESP32 ↔ STM32 | Lệnh điều khiển (`0x01`: Get Config, `0x02`: Reset Default Config, `0x03`: Ping). |
 | `0x04` | `PROTO_MSG_SENSOR_CONFIG` | ESP32 → STM32 | **14 bytes:** `period_ms(u16)`, `ntc_gain_x100(i16)`, `ntc_offset_x100(i16)`, `ldr_gain_x100(i16)`, `ldr_offset_x100(i16)`, `ema_alpha(u8)`, `temp_thresh_x100(i16)`, `save_flash(u8)`. |
 
+### Giai đoạn 3 — Frame tự mô tả (App PC tự nhận cảm biến)
+STM32 tự khai báo có những kênh nào; App PC (`pc_console/win32_app`) đọc khai báo đó để dựng bảng kênh, không cần biết trước. Đổi chân/thêm cảm biến: sửa `CH_TABLE` trong `main.c` STM32 rồi build lại, App không sửa gì. Frame `0x02` vẫn gửi song song cho ESP32.
+
+| Mã `TYPE` | Hằng số trong C | Chiều | Nội dung `PAYLOAD` |
+| :---: | :--- | :---: | :--- |
+| `0x05` | `PROTO_MSG_SENSOR_DESC` | STM32 → PC | `[N]` + N × **11 bytes** `{ch_id, driver, pin, quantity, scale_exp(i8), name[6]}`. Gửi ở mẫu đầu sau boot và lặp lại mỗi 10 mẫu. N tối đa 5. |
+| `0x07` | `PROTO_MSG_SENSOR_DATA_V2` | STM32 → PC | `[N]` + N × **4 bytes** `{ch_id, status, value(i16)}`. Giá trị thật = `value × 10^scale_exp` (lấy `scale_exp` từ DESC). `status`: `0` OK, khác 0 là lỗi đọc cảm biến. |
+
+Mã trường trong DESC:
+* `driver`: `0` VIRTUAL, `1` ANALOG, `2` DIGITAL, `3` DHT11.
+* `pin`: nibble cao là port (`0`=A, `1`=B, `2`=C), nibble thấp là số chân (`0x00` = PA0, `0x10` = PB0). Macro `PROTO_PIN(port, num)`.
+* `quantity`: `0` raw, `1` nhiệt độ °C, `2` ánh sáng %, `3` độ ẩm %RH, `4` điện áp V, `5` cường độ sóng dBm.
+
+Kênh 5 `RSSI` (driver VIRTUAL): ESP32 gửi `STUDENT_DATA` dạng `<MSSV>:<Name>:<RSSI>`, STM32 lấy số sau dấu `:` cuối làm giá trị kênh 5. `status = 1` khi quá 10 s không thấy thiết bị BLE nào. Payload cũ `<MSSV>:<Name>` vẫn hợp lệ, chỉ là không có RSSI.
+
+Ví dụ DATA_V2 (kênh 1 NTC 33.41 °C, kênh 3 DHT11 lỗi): `AA 55 08 07 09 02 01 00 0D 0D 03 01 56 01 CRC 5A`.
+
 > **Lưu ý đóng gói đa byte (Endianness):** Mọi trường 16-bit (`uint16_t`, `int16_t`) trong `PAYLOAD` quy ước truyền theo thứ tự **Little-Endian** (byte thấp trước, byte cao sau: `lo = val & 0xFF`, `hi = (val >> 8) & 0xFF`) bằng hàm `proto_pack_*` / `proto_unpack_*` để tránh lệch padding struct giữa STM32 và ESP32.
 
 ---

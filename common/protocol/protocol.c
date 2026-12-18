@@ -202,3 +202,71 @@ bool proto_unpack_sensor_config(const uint8_t *in, uint8_t len, proto_sensor_con
 
 	return true;
 }
+
+// Kiểm tra [N] đầu payload và tổng độ dài = 1 + N x item_size
+static bool chan_count_ok(const uint8_t *in, uint8_t len, uint8_t item_size){
+	if(in == NULL || len < 1U) return false;
+	uint8_t n = in[0];
+	return n >= 1U && n <= PROTO_MAX_CHANNELS && len == (uint8_t)(1U + n * item_size);
+}
+
+uint8_t proto_pack_sensor_desc(const proto_chan_desc_t *d, uint8_t n, uint8_t *out){
+	if(d == NULL || out == NULL || n < 1U || n > PROTO_MAX_CHANNELS) return 0;
+
+	uint8_t *p = out;
+	*p++ = n;
+	for(uint8_t i = 0; i < n; i++){
+		*p++ = d[i].ch_id;
+		*p++ = d[i].driver;
+		*p++ = d[i].pin;
+		*p++ = d[i].quantity;
+		*p++ = (uint8_t)d[i].scale_exp;
+		memcpy(p, d[i].name, PROTO_CHAN_NAME_LEN);
+		p += PROTO_CHAN_NAME_LEN;
+	}
+	return (uint8_t)(p - out);
+}
+
+bool proto_unpack_sensor_desc(const uint8_t *in, uint8_t len, proto_chan_desc_t *d, uint8_t *n){
+	if(d == NULL || n == NULL || !chan_count_ok(in, len, PROTO_CHAN_DESC_SIZE)) return false;
+
+	*n = in[0];
+	const uint8_t *p = &in[1];
+	for(uint8_t i = 0; i < *n; i++){
+		d[i].ch_id = p[0];
+		d[i].driver = p[1];
+		d[i].pin = p[2];
+		d[i].quantity = p[3];
+		d[i].scale_exp = (int8_t)p[4];
+		memcpy(d[i].name, &p[5], PROTO_CHAN_NAME_LEN);
+		p += PROTO_CHAN_DESC_SIZE;
+	}
+	return true;
+}
+
+uint8_t proto_pack_sensor_values(const proto_chan_value_t *v, uint8_t n, uint8_t *out){
+	if(v == NULL || out == NULL || n < 1U || n > PROTO_MAX_CHANNELS) return 0;
+
+	uint8_t *p = out;
+	*p++ = n;
+	for(uint8_t i = 0; i < n; i++){
+		*p++ = v[i].ch_id;
+		*p++ = v[i].status;
+		p = put_u16(p, (uint16_t)v[i].value);
+	}
+	return (uint8_t)(p - out);
+}
+
+bool proto_unpack_sensor_values(const uint8_t *in, uint8_t len, proto_chan_value_t *v, uint8_t *n){
+	if(v == NULL || n == NULL || !chan_count_ok(in, len, PROTO_CHAN_VALUE_SIZE)) return false;
+
+	*n = in[0];
+	const uint8_t *p = &in[1];
+	for(uint8_t i = 0; i < *n; i++){
+		v[i].ch_id = p[0];
+		v[i].status = p[1];
+		v[i].value = (int16_t)get_u16(&p[2]);
+		p += PROTO_CHAN_VALUE_SIZE;
+	}
+	return true;
+}

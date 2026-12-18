@@ -23,8 +23,7 @@ cmd /c mklink /J "firmware\esp32_mcu1\esp32_ble_gateway\src\common" "<ROOT_PROJE
 1. Bật **NimBLE Active Scan nền liên tục** (`pBLEScan->start(0, false)`, `setMaxResults(0)` không tích trữ RAM) để nhận `Local Name` trong gói *Scan Response* của iOS (app **LightBlue**).
 2. Trong callback `MyScanCallbacks::onResult()` (Core 0): lọc tiền tố `"SV:"` với chu kỳ tối thiểu `SEND_INTERVAL_MS = 2000 ms`, lưu chuỗi payload và `RSSI` vào vùng đệm rồi bật cờ `ble_data_ready = true` (tránh gọi UART trực tiếp trong callback BLE).
 3. Trong `loop()` (Core 1):
-   * Khi `ble_data_ready == true`: đóng gói `PROTO_MSG_STUDENT_DATA` bằng `proto_encode(...)`, gửi sang STM32 qua `Serial2.write(...)` và in log kèm `RSSI`.
-   * Liên tục gọi `process_stm32_rx()` nạp byte từ `Serial2` vào `proto_parser_feed(...)` để giải mã `PROTO_MSG_ACK`, `PROTO_MSG_NACK` và `PROTO_MSG_SENSOR_DATA` từ STM32.
+   * Khi `ble_data_ready == true`: đóng gói `PROTO_MSG_STUDENT_DATA` với payload `<MSSV>:<Name>:<RSSI>` (RSSI dBm ở cuối, tên quá dài thì cắt bớt để luôn giữ RSSI) bằng `proto_encode(...)`, gửi sang STM32 qua `Serial2.write(...)` và in log kèm `RSSI`.
+   * Liên tục gọi `process_stm32_rx()` nạp byte từ `Serial2` vào `proto_parser_feed(...)` để giải mã `PROTO_MSG_ACK`, `PROTO_MSG_NACK` và `PROTO_MSG_SENSOR_DATA` từ STM32 (frame `0x05`/`0x07` dành cho App PC thì bỏ qua).
 
-## 4. Nâng cấp tiếp theo (Giai đoạn 2 — Mức 2)
-* Đính kèm `RSSI` vào payload `STUDENT_DATA` gửi sang STM32 theo định dạng `<MSSV>:<Name>:<RSSI>` để App PC hiển thị trực tiếp cường độ sóng BLE.
+STM32 tách RSSI thành kênh 5 trong `SENSOR_DATA_V2`; App PC (`pc_console/win32_app`) vẽ RSSI theo thời gian và hiện bảng điểm danh.

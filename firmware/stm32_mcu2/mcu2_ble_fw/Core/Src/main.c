@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "uart2_driver.h"
 #include "protocol.h"
@@ -67,6 +68,7 @@ static const proto_sensor_config_t CFG_DEFAULT = {
 };
 static proto_sensor_config_t g_cfg;
 static uint8_t g_alarm = 0; // alarm_flags của mẫu cảm biến gần nhất
+static uint8_t desc_countdown = 0; // 0 = gửi SENSOR_DESC ở mẫu kế tiếp (ngay mẫu đầu sau boot)
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -242,6 +244,75 @@ static void send_sensor_data(const proto_sensor_data_t *d){
 		uart2_send_bytes(raw, raw_len);
 	}
 }
+
+/* ---- Frame tự mô tả: App PC đọc SENSOR_DESC để biết có cảm biến gì, chân nào ----
+ * Đổi chân/thêm cảm biến: sửa bảng này + sensor_driver.c (và .ioc nếu cần) rồi build lại.
+ * App không cần sửa gì, tự nhận bảng mới qua DESC. Thứ tự phải khớp channel_values(). */
+#define DESC_EVERY_N_SAMPLES 10U // Gửi lại DESC định kỳ để App mở sau vẫn nhận được
+#define RSSI_TIMEOUT_MS 10000U   // Quá 10 s không thấy thiết bị BLE nào thì kênh RSSI báo status lỗi
+
+static const proto_chan_desc_t CH_TABLE[] = {
+	{1, PROTO_DRV_ANALOG,  PROTO_PIN(0, 0), PROTO_QTY_TEMP_C,    -2, "NTC"},   // PA0, °C x100
+	{2, PROTO_DRV_ANALOG,  PROTO_PIN(0, 1), PROTO_QTY_LIGHT_PCT, -1, "LDR"},   // PA1, % x10
+	{3, PROTO_DRV_DHT11,   PROTO_PIN(1, 0), PROTO_QTY_TEMP_C,    -1, "DHT_T"}, // PB0, °C x10
+	{4, PROTO_DRV_DHT11,   PROTO_PIN(1, 0), PROTO_QTY_HUMI_PCT,  -1, "DHT_H"}, // PB0, % x10
+	{5, PROTO_DRV_VIRTUAL, 0,               PROTO_QTY_DBM,        0, "RSSI"}   // Từ STUDENT_DATA của ESP32, dBm
+};
+
+static int16_t g_rssi = 0;
+static uint32_t g_rssi_tick = 0;
+static bool g_rssi_valid = false;
+
+// ESP32 gửi "<MSSV>:<Name>:<RSSI>": lấy số sau dấu ':' cuối. Payload cũ không có RSSI thì bỏ qua.
+static void update_rssi(const char *data){
+	const char *p = strrchr(data, ':');
+	if(p == NULL || p[1] == '\0') return;
+	char *end;
+	long v = strtol(p + 1, &end, 10);
+	if(*end != '\0' || v < -127 || v > 20) return;
+
+	g_rssi = (int16_t)v;
+	g_rssi_tick = HAL_GetTick();
+	g_rssi_valid = true;
+}
+#define CH_COUNT ((uint8_t)(sizeof(CH_TABLE) / sizeof(CH_TABLE[0])))
+
+static void send_frame(uint8_t type, const uint8_t *payload, uint8_t len){
+	proto_frame_t f = {0};
+	f.seq = ++tx_seq;
+	f.type = type;
+	f.len = len;
+	memcpy(f.payload, payload, len);
+
+	uint8_t raw[PROTO_MAX_FRAME_SIZE];
+	uint16_t raw_len = proto_encode(&f, raw, sizeof(raw));
+	if(raw_len > 0U){
+		uart2_send_bytes(raw, raw_len);
+	}
+}
+
+static void send_channel_desc(void){
+	uint8_t p[PROTO_MAX_PAYLOAD];
+	uint8_t len = proto_pack_sensor_desc(CH_TABLE, CH_COUNT, p);
+	if(len > 0U) send_frame(PROTO_MSG_SENSOR_DESC, p, len);
+}
+
+// Giá trị đã hiệu chuẩn + lọc, status lấy từ alarm_flags (NTC hở/chập, DHT11 lỗi)
+static void send_channel_values(const proto_sensor_data_t *d){
+	uint8_t ntc_st = (d->alarm_flags & SENSOR_ALARM_NTC_FAULT) ? 1U : 0U;
+	uint8_t dht_st = (d->alarm_flags & SENSOR_ALARM_DHT_ERR) ? 1U : 0U;
+	uint8_t rssi_st = (!g_rssi_valid || HAL_GetTick() - g_rssi_tick > RSSI_TIMEOUT_MS) ? 1U : 0U;
+	proto_chan_value_t v[] = {
+		{1, ntc_st, d->ntc_cal_x100},
+		{2, 0U, (int16_t)d->ldr_pct_x10},
+		{3, dht_st, d->dht_temp_x10},
+		{4, dht_st, (int16_t)d->dht_humi_x10},
+		{5, rssi_st, g_rssi}
+	};
+	uint8_t p[PROTO_MAX_PAYLOAD];
+	uint8_t len = proto_pack_sensor_values(v, CH_COUNT, p);
+	if(len > 0U) send_frame(PROTO_MSG_SENSOR_DATA_V2, p, len);
+}
 /* USER CODE END 0 */
 
 /**
@@ -303,6 +374,7 @@ int main(void)
 				  char data_str[PROTO_MAX_PAYLOAD + 1];
 				  memcpy(data_str, rx_frame.payload, rx_frame.len);
 				  data_str[rx_frame.len] = '\0';
+				  update_rssi(data_str);
 
 				  snprintf(log_buf, sizeof(log_buf), "[STUDENT] SEQ=%u | DATA=%s\r\n", rx_frame.seq, data_str);
 				  pc_console_print(log_buf);
@@ -325,7 +397,13 @@ int main(void)
 	  proto_sensor_data_t sd;
 	  if(sensor_task(&g_cfg, &sd)){
 		  g_alarm = sd.alarm_flags;
+		  if(desc_countdown == 0U){
+			  send_channel_desc();
+			  desc_countdown = DESC_EVERY_N_SAMPLES;
+		  }
+		  desc_countdown--;
 		  send_sensor_data(&sd);
+		  send_channel_values(&sd);
 		  print_sensor(&sd);
 	  }
 

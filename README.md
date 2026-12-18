@@ -72,6 +72,7 @@ ble-uart-daq-system/
 ├── scripts/                              # Script tự động hóa đa nền tảng
 │   └── run_tb.py                         # Build & chạy toàn bộ unit test trên Linux / CMD / PowerShell / Git Bash
 ├── pc_console/                           # App PC GUI qua UART (đang phát triển) + SQLite/CSV logger
+│   └── win32_app/                        # DAQ Viewer: C thuần + Win32 + GDI + SQLite, tự nhận cảm biến qua SENSOR_DESC
 └── web_dashboard/                        # (Tham khảo) Bản Web Dashboard MQTT từ nhánh TV3
 ```
 
@@ -123,3 +124,4 @@ python scripts/run_tb.py --clean        # Xóa thư mục build/
 - [ ] **ESP32 gửi kèm `RSSI`:** Đóng gói payload `STUDENT_DATA` dạng `<MSSV>:<Name>:<RSSI>` sang STM32 để PC hiển thị luôn cường độ sóng BLE.
 - [ ] **STM32 nhận lệnh từ PC qua `USART1` (`PA10`):** Bật ngắt `USART1 RX` + Ring Buffer để nhận `GET` / `SET ...` / `RESET` hiệu chỉnh tham số & lưu Flash trực tiếp từ App PC.
 - [ ] **App PC GUI (`pc_console/uart_pc_app.py`):** Giao diện Python (`tkinter` + `pyserial` + `sqlite3`) hiển thị Live Cards, đồ thị thời gian thực, bảng điểm danh BLE, Form hiệu chỉnh tham số và xuất CSV.
+- [x] **Frame tự mô tả + App Win32 (`pc_console/win32_app`):** STM32 gửi `SENSOR_DESC 0x05` + `SENSOR_DATA_V2 0x07`; App C/Win32/GDI/SQLite tự dựng bảng kênh, đồ thị realtime, lịch sử, cảnh báo, xuất CSV (đã chạy thử chế độ giả lập).
